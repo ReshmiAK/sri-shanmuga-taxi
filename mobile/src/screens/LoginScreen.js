@@ -1,0 +1,117 @@
+import React, { useEffect, useState } from 'react';
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { api } from '../api';
+import { useSession } from '../session';
+import { Button, Chip, Field, Muted, Plate } from '../components/ui';
+import { C } from '../theme';
+
+export function LoginScreen() {
+  const { t, lang, setLang, login } = useSession();
+  const [step, setStep] = useState('phone'); // phone | otp
+  const [phone, setPhone] = useState('');
+  const [otp, setOtp] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [wait, setWait] = useState(0);
+
+  useEffect(() => {
+    if (wait <= 0) return undefined;
+    const id = setTimeout(() => setWait(wait - 1), 1000);
+    return () => clearTimeout(id);
+  }, [wait]);
+
+  async function sendOtp() {
+    setBusy(true);
+    try {
+      const r = await api.post('/auth/send-otp', { phone });
+      setStep('otp');
+      setWait(30);
+      if (r.devOtp) Alert.alert('Development mode', `OTP: ${r.devOtp}`);
+    } catch (e) {
+      Alert.alert('', e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function verify() {
+    setBusy(true);
+    try {
+      const r = await api.post('/auth/verify-otp', { phone, otp });
+      await login(r.token, r.user);
+    } catch (e) {
+      Alert.alert('', e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: C.ink }}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView contentContainerStyle={s.wrap} keyboardShouldPersistTaps="handled">
+          <View style={s.hero}>
+            <Plate big>TN 29</Plate>
+            <Text style={s.title}>{t('appName')}</Text>
+            <Text style={s.tag}>{t('tagline')}</Text>
+          </View>
+          <View style={s.sheet}>
+            <View style={{ flexDirection: 'row', marginBottom: 6 }}>
+              <Chip label="English" on={lang === 'en'} onPress={() => setLang('en')} />
+              <Chip label="தமிழ்" on={lang === 'ta'} onPress={() => setLang('ta')} />
+            </View>
+            {step === 'phone' ? (
+              <>
+                <Field label={t('phone')} value={phone} onChangeText={setPhone} keyboardType="phone-pad" maxLength={13} placeholder="98765 43210" autoComplete="tel" />
+                <Button title={t('sendOtp')} onPress={sendOtp} busy={busy} disabled={phone.replace(/\D/g, '').length < 10} />
+              </>
+            ) : (
+              <>
+                <Muted style={{ marginBottom: 8 }}>
+                  {t('otpSentTo')} {phone}
+                </Muted>
+                <Field label={t('otp')} value={otp} onChangeText={setOtp} keyboardType="number-pad" maxLength={6} autoComplete="sms-otp" textContentType="oneTimeCode" style={{ marginBottom: 12 }} />
+                <Button title={t('verify')} onPress={verify} busy={busy} disabled={otp.length !== 6} />
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 }}>
+                  <Button kind="ghost" title={t('changeNumber')} onPress={() => { setStep('phone'); setOtp(''); }} />
+                  <Button kind="ghost" title={wait > 0 ? `${t('resend')} (${wait})` : t('resend')} disabled={wait > 0} onPress={sendOtp} />
+                </View>
+              </>
+            )}
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+
+export function AskName() {
+  const { t, setUser } = useSession();
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    setBusy(true);
+    try {
+      setUser(await api.patch('/me', { name: name.trim() }));
+    } catch (e) {
+      Alert.alert('', e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: C.bg, padding: 20, justifyContent: 'center' }}>
+      <Field label={t('yourName')} value={name} onChangeText={setName} autoFocus />
+      <Muted style={{ marginBottom: 16 }}>{t('yourNameHelp')}</Muted>
+      <Button title={t('continue')} onPress={save} busy={busy} disabled={name.trim().length < 2} />
+    </SafeAreaView>
+  );
+}
+
+const s = StyleSheet.create({
+  wrap: { flexGrow: 1, justifyContent: 'space-between' },
+  hero: { padding: 28, paddingTop: 56, gap: 12 },
+  title: { color: '#fff', fontSize: 28, fontWeight: '800' },
+  tag: { color: '#b9c2d0', fontSize: 16 },
+  sheet: { backgroundColor: C.bg, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: 32 },
+});

@@ -1,0 +1,35 @@
+{
+  "name": "shanmuga-taxi-backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "API, realtime dispatch and dispatcher panel for Sri Shanmuga Call Taxi & Cars",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "migrate": "node src/migrate.js",
+    "check-push": "node src/check-push.js",
+    "test": "node --test --test-concurrency=1 test/e2e.test.js",
+    "db:start": "node scripts/local-db.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.1",
+    "express": "^5.2.1",
+    "express-rate-limit": "^8.7.0",
+    "firebase-admin": "^14.4.0",
+    "helmet": "^8.3.0",
+    "jsonwebtoken": "^9.0.3",
+    "pg": "^8.23.0",
+    "socket.io": "^4.8.3",
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "embedded-postgres": "^18.4.0-beta.17",
+    "socket.io-client": "^4.8.3"
+  }
+}

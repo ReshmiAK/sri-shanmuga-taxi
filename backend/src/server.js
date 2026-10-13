@@ -1,0 +1,76 @@
+const http = require('http');
+const path = require('path');
+const express = require('express');
+const cors = require('cors');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+const cfg = require('./config');
+const db = require('./db');
+const realtime = require('./realtime');
+const rides = require('./services/rides');
+const { HttpError } = require('./utils');
+
+function createApp() {
+  const app = express();
+  app.set('trust proxy', 1); // running behind nginx / a load balancer
+  app.use(helmet({ contentSecurityPolicy: false })); // the dispatcher panel uses inline scripts and a CDN
+  app.use(cors());
+  app.use(express.json({ limit: '100kb' }));
+
+  app.get('/health', async (_req, res) => {
+    await db.query('SELECT 1');
+    res.json({ ok: true });
+  });
+
+  const otpLimiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: cfg.isProd ? 10 : 200, standardHeaders: true, legacyHeaders: false });
+  app.use('/api/auth', otpLimiter);
+
+  app.use('/api', require('./routes/auth'));
+  app.use('/api', require('./routes/rides'));
+  app.use('/api/driver', require('./routes/driver'));
+  app.use('/api/admin', require('./routes/admin'));
+
+  app.use('/admin', express.static(path.join(__dirname, '../public/admin')));
+  app.get('/', (_req, res) => res.redirect('/admin/'));
+
+  app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
+
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, _req, res, _next) => {
+    if (err?.issues) {
+      const i = err.issues[0];
+      const where = i.path?.length && i.code !== 'custom' ? `${i.path.join('.')}: ` : '';
+      return res.status(400).json({ error: `${where}${i.message}` });
+    }
+    if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+    if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'File is too large (3 MB maximum)' });
+    if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON' });
+    console.error(err);
+    res.status(500).json({ error: 'Something went wrong on our side' });
+  });
+  return app;
+}
+
+async function start(port = cfg.port) {
+  const app = createApp();
+  const server = http.createServer(app);
+  realtime.init(server);
+  await new Promise((resolve) => server.listen(port, resolve));
+  await rides.startScheduler();
+  console.log(`Shanmuga Taxi API listening on :${server.address().port}  (dispatcher panel: /admin/)`);
+  return server;
+}
+
+async function stop(server) {
+  rides.stopScheduler();
+  await new Promise((r) => server.close(r));
+}
+
+if (require.main === module) {
+  start().catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
+}
+
+module.exports = { createApp, start, stop };

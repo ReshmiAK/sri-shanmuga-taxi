@@ -1,0 +1,112 @@
+const express = require('express');
+const db = require('../db');
+const { requireAuth } = require('../auth');
+const { HttpError, camelize, haversineKm } = require('../utils');
+const fare = require('../services/fare');
+const geo = require('../services/geo');
+const maps = require('../services/maps');
+const rides = require('../services/rides');
+const S = require('./schemas');
+
+const router = express.Router();
+const auth = requireAuth();
+
+const idParam = (req) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) throw new HttpError(400, 'Invalid id');
+  return id;
+};
+
+const audience = (user) => (user.role === 'admin' ? 'admin' : user.role);
+
+router.get('/fares', auth, async (_req, res) => {
+  const rules = await fare.getRules();
+  res.json(rules.map(({ sort_order, active, ...r }) => camelize(r)));
+});
+
+router.post('/rides/estimate', requireAuth('customer'), async (req, res) => {
+  const b = S.estimate.parse(req.body);
+  const q = await fare.quote({ ...b, when: b.scheduledAt ? new Date(b.scheduledAt) : new Date() });
+  res.json({ distanceKm: q.route.distanceKm, durationMin: q.route.durationMin, routeSource: q.route.source, options: q.options });
+});
+
+router.post('/rides', requireAuth('customer'), async (req, res) => {
+  const b = S.booking.parse(req.body);
+  if (!req.user.name) throw new HttpError(400, 'Please add your name first');
+  const ride = await rides.createRide({
+    ...b,
+    source: 'app',
+    customer: { id: req.user.id, name: req.user.name, phone: req.user.phone },
+  });
+  res.status(201).json(rides.present(ride, 'customer'));
+});
+
+router.get('/rides', requireAuth('customer', 'driver'), async (req, res) => {
+  const col = req.user.role === 'driver' ? 'driver_id' : 'customer_id';
+  const { rows } = await db.query(`${rides.SELECT} WHERE r.${col} = $1 ORDER BY r.created_at DESC LIMIT 50`, [req.user.id]);
+  res.json(rows.map((r) => rides.present(r, audience(req.user))));
+});
+
+router.get('/rides/active', requireAuth('customer', 'driver'), async (req, res) => {
+  const col = req.user.role === 'driver' ? 'driver_id' : 'customer_id';
+  const { rows } = await db.query(
+    `${rides.SELECT} WHERE r.${col} = $1 AND r.status = ANY($2) ORDER BY r.created_at DESC LIMIT 1`,
+    [req.user.id, [...rides.ACTIVE]]
+  );
+  res.json(rows[0] ? rides.present(rows[0], audience(req.user)) : null);
+});
+
+router.get('/rides/:id', auth, async (req, res) => {
+  const ride = await rides.getRide(idParam(req));
+  const mine = ride && (ride.customer_id === req.user.id || ride.driver_id === req.user.id);
+  if (!ride || (!mine && req.user.role !== 'admin')) throw new HttpError(404, 'Ride not found');
+  res.json(rides.present(ride, audience(req.user)));
+});
+
+router.post('/rides/:id/cancel', auth, async (req, res) => {
+  const { reason } = S.z.object({ reason: S.z.string().trim().max(200).optional() }).parse(req.body || {});
+  const ride = await rides.cancelRide(idParam(req), req.user, reason);
+  res.json(rides.present(ride, audience(req.user)));
+});
+
+router.post('/rides/:id/rate', requireAuth('customer'), async (req, res) => {
+  const b = S.z
+    .object({ rating: S.z.number().int().min(1).max(5), review: S.z.string().trim().max(300).optional() })
+    .parse(req.body);
+  const ride = await rides.rateRide(idParam(req), req.user.id, b.rating, b.review);
+  res.json(rides.present(ride, 'customer'));
+});
+
+// Online drivers near the customer, for the cars shown on the booking map. No names or numbers.
+router.get('/drivers/nearby', requireAuth('customer'), async (req, res) => {
+  const { lat, lng } = S.z.object({ lat: S.z.coerce.number().min(-90).max(90), lng: S.z.coerce.number().min(-180).max(180) }).parse(req.query);
+  const { rows } = await db.query(
+    `SELECT user_id, lat, lng, vehicle_type FROM drivers
+     WHERE approved AND status = 'online' AND lat IS NOT NULL AND last_seen > now() - interval '2 minutes'`
+  );
+  const near = rows
+    .map((d) => ({ id: d.user_id, lat: d.lat, lng: d.lng, vehicleType: d.vehicle_type, km: haversineKm(d, { lat, lng }) }))
+    .filter((d) => d.km <= 15)
+    .sort((a, b) => a.km - b.km)
+    .slice(0, 20);
+  res.json(near.map(({ km, ...d }) => ({ ...d, etaMin: Math.max(1, Math.round((km / 30) * 60)) })));
+});
+
+router.get('/places/search', auth, async (req, res) => {
+  const { q } = S.z.object({ q: S.z.string().trim().min(2).max(100) }).parse(req.query);
+  res.json(await geo.searchPlaces(q));
+});
+
+router.get('/places/reverse', auth, async (req, res) => {
+  const { lat, lng } = S.z.object({ lat: S.z.coerce.number().min(-90).max(90), lng: S.z.coerce.number().min(-180).max(180) }).parse(req.query);
+  res.json(await geo.reverse(lat, lng));
+});
+
+router.get('/places/route', auth, async (req, res) => {
+  const lat = S.z.coerce.number().min(-90).max(90);
+  const lng = S.z.coerce.number().min(-180).max(180);
+  const q = S.z.object({ fromLat: lat, fromLng: lng, toLat: lat, toLng: lng }).parse(req.query);
+  res.json(await maps.getPath({ lat: q.fromLat, lng: q.fromLng }, { lat: q.toLat, lng: q.toLng }));
+});
+
+module.exports = router;
