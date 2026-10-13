@@ -139,3 +139,58 @@ CREATE TABLE IF NOT EXISTS push_tokens (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS push_tokens_user_idx ON push_tokens (user_id);
+
+-- Company vehicles. Only an admin adds them, and a driver account can only be created or approved
+-- once a free vehicle is allocated to it (drivers.vehicle_id). The vehicle_* columns on drivers are
+-- a copy kept in step with the vehicle so dispatch and ride queries need no join.
+CREATE TABLE IF NOT EXISTS vehicles (
+  id               SERIAL PRIMARY KEY,
+  vehicle_type     TEXT NOT NULL,
+  vehicle_number   TEXT NOT NULL UNIQUE,
+  vehicle_model    TEXT,
+  seats            INT NOT NULL DEFAULT 4,
+  rc_expiry        DATE,
+  insurance_expiry DATE,
+  active           BOOLEAN NOT NULL DEFAULT TRUE,
+  created_by       INT REFERENCES users(id),
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS vehicle_documents (
+  vehicle_id  INT NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE,
+  kind        TEXT NOT NULL CHECK (kind IN ('rc','insurance')),
+  mime        TEXT NOT NULL,
+  data        BYTEA NOT NULL,
+  uploaded_by INT REFERENCES users(id),
+  uploaded_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (vehicle_id, kind)
+);
+
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS vehicle_id INT REFERENCES vehicles(id);
+CREATE UNIQUE INDEX IF NOT EXISTS drivers_vehicle_unique ON drivers (vehicle_id) WHERE vehicle_id IS NOT NULL;
+
+-- One-off backfill for drivers created before vehicles existed: every driver's own vehicle details
+-- become a vehicle allocated to them. Safe to repeat; rows already linked are left alone.
+INSERT INTO vehicles (vehicle_type, vehicle_number, vehicle_model, seats, rc_expiry, insurance_expiry)
+SELECT DISTINCT ON (vehicle_number) vehicle_type, vehicle_number, vehicle_model, seats, rc_expiry, insurance_expiry
+FROM drivers WHERE vehicle_id IS NULL ORDER BY vehicle_number, user_id
+ON CONFLICT (vehicle_number) DO NOTHING;
+
+UPDATE drivers d SET vehicle_id = v.id
+FROM (
+  SELECT user_id, vehicle_number,
+         ROW_NUMBER() OVER (PARTITION BY vehicle_number ORDER BY user_id) AS rn
+  FROM drivers WHERE vehicle_id IS NULL
+) f
+JOIN vehicles v ON v.vehicle_number = f.vehicle_number
+WHERE d.user_id = f.user_id AND f.rn = 1
+  AND NOT EXISTS (SELECT 1 FROM drivers x WHERE x.vehicle_id = v.id);
+
+-- Move each RC / insurance file from the driver to their vehicle (the driver copy is then redundant).
+INSERT INTO vehicle_documents (vehicle_id, kind, mime, data, uploaded_by, uploaded_at)
+SELECT d.vehicle_id, x.kind, x.mime, x.data, x.uploaded_by, x.uploaded_at
+FROM driver_documents x JOIN drivers d ON d.user_id = x.driver_id
+WHERE x.kind IN ('rc','insurance') AND d.vehicle_id IS NOT NULL
+ON CONFLICT (vehicle_id, kind) DO NOTHING;
+DELETE FROM driver_documents x USING drivers d
+WHERE x.driver_id = d.user_id AND x.kind IN ('rc','insurance') AND d.vehicle_id IS NOT NULL;

@@ -23,6 +23,7 @@ const S = {
   token: sessionStorage.getItem('tk'),
   rides: new Map(), // live rides only
   drivers: [], // from /admin/drivers
+  vehicles: [], // from /admin/vehicles
   fares: [],
   dash: {},
   sel: null, // selected ride id
@@ -111,7 +112,7 @@ async function startApp() {
   $('#login').hidden = true;
   $('#app').hidden = false;
   initMap();
-  await Promise.all([loadFares(), loadDrivers(), loadLiveRides(), loadDash()]);
+  await Promise.all([loadFares(), loadDrivers(), loadVehicles(), loadLiveRides(), loadDash()]);
   connectSocket();
   setInterval(loadDash, 30000);
   setInterval(() => {
@@ -128,7 +129,7 @@ async function loadFares() {
   const keep = sel.value;
   sel.innerHTML = active.map((f) => `<option value="${esc(f.vehicleType)}">${esc(f.label)} · ${f.seats} seats</option>`).join('');
   if (keep) sel.value = keep;
-  $('#dv-type').innerHTML = S.fares.map((f) => `<option value="${esc(f.vehicleType)}">${esc(f.label)}</option>`).join('');
+  $('#vh-type').innerHTML = S.fares.map((f) => `<option value="${esc(f.vehicleType)}">${esc(f.label)}</option>`).join('');
 }
 
 async function loadDrivers() {
@@ -138,6 +139,7 @@ async function loadDrivers() {
   renderTop();
   renderQueue();
   if (!$('#tab-drivers').hidden) renderDriversTable();
+  loadVehicles().catch(() => {}); // allocations change when drivers do
 }
 
 async function loadLiveRides() {
@@ -578,12 +580,13 @@ $('#bk').addEventListener('submit', async (e) => {
 
 /* -------------------------------------------------------------------- tabs */
 
-const TABS = ['desk', 'rides', 'drivers', 'fares', 'reports'];
+const TABS = ['desk', 'rides', 'vehicles', 'drivers', 'fares', 'reports'];
 function showTab(name) {
   TABS.forEach((t) => ($('#tab-' + t).hidden = t !== name));
   $$('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
   if (name === 'desk') setTimeout(() => S.map.invalidateSize(), 30);
   if (name === 'rides') loadRides();
+  if (name === 'vehicles') renderVehiclesTable();
   if (name === 'drivers') renderDriversTable();
   if (name === 'fares') renderFares();
   if (name === 'reports') loadReport();
@@ -655,6 +658,145 @@ $('#rides-table').addEventListener('click', async (e) => {
   }
 });
 
+/* --------------------------------------------------------- vehicles tab */
+
+async function loadVehicles() {
+  S.vehicles = await call('GET', '/admin/vehicles');
+  if (!$('#tab-vehicles').hidden) renderVehiclesTable();
+  const editing = S.drivers.find((x) => x.id === Number($('#dv-id').value));
+  renderVehicleChoices(editing?.vehicleId);
+}
+
+function renderVehicleDocs(v) {
+  const box = $('#vh-docs');
+  box.hidden = !v;
+  if (!v) return;
+  $('#vh-docs-table').innerHTML = VEHICLE_DOCS.map(([kind, label]) => {
+    const has = v.documents.includes(kind);
+    return `<tr data-kind="${kind}"><td>${label}</td>
+      <td>${has ? '<span class="chip online">Uploaded</span>' : '<span class="bad">Missing</span>'}</td>
+      <td>${has ? '<button type="button" class="btn small" data-doc="view">View</button>' : ''}
+        <label class="btn small">${has ? 'Replace' : 'Upload'}<input type="file" accept="image/jpeg,image/png,application/pdf" data-doc="upload" hidden></label></td></tr>`;
+  }).join('');
+}
+
+$('#vh-docs-table').addEventListener('click', async (e) => {
+  if (e.target.dataset.doc !== 'view') return;
+  const kind = e.target.closest('tr').dataset.kind;
+  try {
+    const res = await fetch(`/api/admin/vehicles/${$('#vh-id').value}/documents/${kind}`, { headers: { Authorization: 'Bearer ' + S.token } });
+    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `Error ${res.status}`);
+    window.open(URL.createObjectURL(await res.blob()), '_blank');
+  } catch (err) {
+    toast(err.message, true);
+  }
+});
+
+$('#vh-docs-table').addEventListener('change', async (e) => {
+  if (e.target.dataset.doc !== 'upload' || !e.target.files[0]) return;
+  const file = e.target.files[0];
+  const kind = e.target.closest('tr').dataset.kind;
+  const id = Number($('#vh-id').value);
+  try {
+    if (file.size > 3 * 1024 * 1024) throw new Error('File is too large (3 MB maximum)');
+    const res = await fetch(`/api/admin/vehicles/${id}/documents/${kind}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': file.type, Authorization: 'Bearer ' + S.token },
+      body: file,
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `Error ${res.status}`);
+    toast('Document saved');
+    await loadVehicles();
+    await loadDrivers();
+    renderVehicleDocs(S.vehicles.find((x) => x.id === id));
+  } catch (err) {
+    toast(err.message, true);
+    e.target.value = '';
+  }
+});
+
+function renderVehiclesTable() {
+  $('#vehicles-table').innerHTML = `<thead><tr><th>Vehicle</th><th>Driver</th><th>Status</th><th>RC</th><th>Insurance</th><th>Docs</th><th></th></tr></thead><tbody>${
+    S.vehicles.length
+      ? S.vehicles
+          .map(
+            (v) => `<tr data-id="${v.id}">
+      <td>${plate(v.vehicleNumber)}<div class="sub">${esc(vehLabel(v.vehicleType))}${v.vehicleModel ? ' · ' + esc(v.vehicleModel) : ''} · ${v.seats} seats</div></td>
+      <td>${v.driverId ? `${esc(v.driverName)}<div class="sub">${esc(v.driverPhone)}</div>` : '<span class="muted">Not allocated</span>'}</td>
+      <td>${!v.active ? '<span class="bad">Retired</span>' : v.driverId ? '<span class="chip online">In use</span>' : '<span class="chip">Free</span>'}</td>
+      <td>${expiry(v.rcExpiry)}</td><td>${expiry(v.insuranceExpiry)}</td>
+      <td class="${v.documents.length < VEHICLE_DOCS.length ? 'warn' : ''}">${v.documents.length}/${VEHICLE_DOCS.length}</td>
+      <td><button class="btn small" data-act="edit">Edit</button>${
+        v.driverId ? '' : ` <button class="btn small ${v.active ? 'danger' : ''}" data-act="toggle">${v.active ? 'Retire' : 'Reactivate'}</button>`
+      }</td></tr>`
+          )
+          .join('')
+      : '<tr><td colspan="7" class="muted">No vehicles yet. Add the company\'s vehicles above, then give them to drivers.</td></tr>'
+  }</tbody>`;
+}
+
+function fillVehicleForm(v) {
+  $('#vh-id').value = v?.id || '';
+  $('#vh-type').value = v?.vehicleType || S.fares[0]?.vehicleType || '';
+  $('#vh-number').value = v?.vehicleNumber || '';
+  $('#vh-model').value = v?.vehicleModel || '';
+  $('#vh-seats').value = v?.seats || '';
+  $('#vh-rc-exp').value = v?.rcExpiry || '';
+  $('#vh-ins-exp').value = v?.insuranceExpiry || '';
+  $('#veh-title').textContent = v ? `Edit ${v.vehicleNumber}` : 'Add a vehicle';
+  renderVehicleDocs(v);
+}
+$('#vh-reset').addEventListener('click', () => fillVehicleForm(null));
+
+$('#veh-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const id = $('#vh-id').value;
+  const val = (sel) => $(sel).value.trim() || undefined;
+  const body = {
+    vehicleType: $('#vh-type').value,
+    vehicleNumber: $('#vh-number').value.trim(),
+    vehicleModel: val('#vh-model'),
+    seats: $('#vh-seats').value ? Number($('#vh-seats').value) : undefined,
+    rcExpiry: $('#vh-rc-exp').value || (id ? null : undefined),
+    insuranceExpiry: $('#vh-ins-exp').value || (id ? null : undefined),
+  };
+  try {
+    let added;
+    if (id) await call('PATCH', `/admin/vehicles/${id}`, body);
+    else added = await call('POST', '/admin/vehicles', body);
+    await loadVehicles();
+    await loadDrivers();
+    if (added) {
+      toast('Vehicle added. Upload the RC and insurance, then give it to a driver.');
+      fillVehicleForm(S.vehicles.find((x) => x.id === added.id));
+    } else {
+      toast('Vehicle updated');
+      fillVehicleForm(null);
+    }
+  } catch (err) {
+    toast(err.message, true);
+  }
+});
+
+$('#vehicles-table').addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-act]');
+  if (!btn) return;
+  const v = S.vehicles.find((x) => x.id === Number(btn.closest('tr').dataset.id));
+  if (btn.dataset.act === 'edit') {
+    fillVehicleForm(v);
+    $('#veh-details').open = true;
+    $('#veh-details').scrollIntoView({ behavior: 'smooth' });
+  }
+  if (btn.dataset.act === 'toggle') {
+    try {
+      await call('PATCH', `/admin/vehicles/${v.id}`, { active: !v.active });
+      await loadVehicles();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+});
+
 /* ----------------------------------------------------------- drivers tab */
 
 function expiry(d) {
@@ -664,7 +806,9 @@ function expiry(d) {
   return `<span class="${cls}">${esc(d)}${days < 0 ? ' (expired)' : days <= 30 ? ` (${days} d)` : ''}</span>`;
 }
 
-const DOCS = [['photo', 'Driver photo'], ['licence', 'Driving licence'], ['rc', 'RC book'], ['insurance', 'Insurance']];
+const DOCS = [['photo', 'Driver photo'], ['licence', 'Driving licence']];
+const VEHICLE_DOCS = [['rc', 'RC book'], ['insurance', 'Insurance']];
+const ALL_DOCS = 4; // two on the driver, two on the vehicle
 // Matches the server's default DRIVER_CANCEL_LIMIT_PER_DAY; only used here to colour the count, the server enforces the real limit.
 const CANCEL_LIMIT = 3;
 
@@ -729,7 +873,7 @@ function renderDriversTable() {
       <td class="num ${d.cancelsToday >= CANCEL_LIMIT ? 'bad' : d.cancelsToday >= CANCEL_LIMIT - 1 ? 'warn' : ''}">${d.cancelsToday}</td>
       <td>${expiry(d.licenceExpiry)}<div class="sub">${esc(d.licenceNo || '')}</div></td>
       <td>${expiry(d.rcExpiry)}</td><td>${expiry(d.insuranceExpiry)}</td>
-      <td class="${d.documents.length < DOCS.length ? 'warn' : ''}">${d.documents.length}/${DOCS.length}</td>
+      <td class="${d.documents.length < ALL_DOCS ? 'warn' : ''}">${d.documents.length}/${ALL_DOCS}</td>
       <td><button class="btn small" data-act="edit">Edit</button> <button class="btn small ${d.approved ? 'danger' : ''}" data-act="approve">${d.approved ? 'Suspend' : 'Approve'}</button></td></tr>`
           )
           .join('')
@@ -737,19 +881,25 @@ function renderDriversTable() {
   }</tbody>`;
 }
 
+// Free active vehicles, plus the one this driver already has.
+function renderVehicleChoices(current) {
+  const keep = $('#dv-vehicle').value;
+  const opts = S.vehicles.filter((v) => (v.active && !v.driverId) || v.id === current);
+  $('#dv-vehicle').innerHTML = opts.length
+    ? opts.map((v) => `<option value="${v.id}">${esc(v.vehicleNumber)} · ${esc(vehLabel(v.vehicleType))}${v.vehicleModel ? ' · ' + esc(v.vehicleModel) : ''}</option>`).join('')
+    : '<option value="">No free vehicle: add one on the Vehicles tab</option>';
+  if (current) $('#dv-vehicle').value = String(current);
+  else if (keep && opts.some((v) => String(v.id) === keep)) $('#dv-vehicle').value = keep;
+}
+
 function fillDriverForm(d) {
   $('#dv-id').value = d?.id || '';
   $('#dv-name').value = d?.name || '';
   $('#dv-phone').value = d?.phone || '';
   $('#dv-phone').disabled = !!d;
-  $('#dv-type').value = d?.vehicleType || S.fares[0]?.vehicleType || '';
-  $('#dv-number').value = d?.vehicleNumber || '';
-  $('#dv-model').value = d?.vehicleModel || '';
-  $('#dv-seats').value = d?.seats || '';
+  renderVehicleChoices(d?.vehicleId);
   $('#dv-lic').value = d?.licenceNo || '';
   $('#dv-lic-exp').value = d?.licenceExpiry || '';
-  $('#dv-rc-exp').value = d?.rcExpiry || '';
-  $('#dv-ins-exp').value = d?.insuranceExpiry || '';
   $('#drv-title').textContent = d ? `Edit ${d.name}` : 'Add a driver';
   renderDocs(d);
 }
@@ -761,14 +911,9 @@ $('#drv-form').addEventListener('submit', async (e) => {
   const val = (s) => $(s).value.trim() || undefined;
   const body = {
     name: $('#dv-name').value.trim(),
-    vehicleType: $('#dv-type').value,
-    vehicleNumber: $('#dv-number').value.trim(),
-    vehicleModel: val('#dv-model'),
-    seats: $('#dv-seats').value ? Number($('#dv-seats').value) : undefined,
+    vehicleId: $('#dv-vehicle').value ? Number($('#dv-vehicle').value) : undefined,
     licenceNo: val('#dv-lic'),
     licenceExpiry: $('#dv-lic-exp').value || (id ? null : undefined),
-    rcExpiry: $('#dv-rc-exp').value || (id ? null : undefined),
-    insuranceExpiry: $('#dv-ins-exp').value || (id ? null : undefined),
   };
   try {
     let added;

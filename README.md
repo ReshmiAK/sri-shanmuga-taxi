@@ -44,7 +44,8 @@ npm test               # optional: end-to-end tests (needs a database called tax
 Open `http://localhost:4000/admin/` and log in with `ADMIN_PHONE` / `ADMIN_PASSWORD`. Then:
 
 1. **Fares** tab: replace the placeholder rates with your real ones.
-2. **Drivers** tab: add each driver with their mobile number and vehicle number, upload their four documents (photo, licence, RC, insurance) and press **Approve**. See "Adding drivers" below.
+2. **Vehicles** tab: add each company vehicle (number, type, model, RC and insurance dates) and upload its RC and insurance.
+3. **Drivers** tab: add each driver with their mobile number, give them a free vehicle, upload their photo and licence and press **Approve**. See "Adding vehicles and drivers" below.
 
 ```bash
 # 3. Mobile app
@@ -56,19 +57,24 @@ npx expo start         # scan the QR code with Expo Go on an Android phone on th
 
 With `OTP_DEV_MODE=true` the app shows the OTP on screen instead of sending an SMS. Log in with a driver's number to see the driver screens and with any other number to see the customer screens.
 
-## Adding drivers
+## Adding vehicles and drivers
 
-This is a closed community. Nobody can sign up as a driver from the app. A driver must ask the office first:
+This is a closed community. Nobody can sign up as a driver from the app, and **only the admin can add vehicles**. The company owns the vehicles, and a driver account only exists once a free vehicle is allocated to it.
 
 1. Check the originals in person (licence, RC, insurance, and the driver's face against the photo).
-2. **Drivers** tab, **Add a driver**: name, mobile, vehicle, licence number and the three expiry dates. The driver is created **not approved**. They can log in, but they cannot go online or get rides.
-3. Upload the four documents (JPG, PNG or PDF, up to 3 MB each).
-4. Press **Approve**. The server refuses unless all four documents are uploaded, the licence number is filled in, and no document has expired.
-5. If a licence, RC or insurance expires, the server suspends the driver automatically (within 30 seconds of midnight IST) and they go offline. Update the date after they renew and press Approve again.
-6. **Suspend** removes a driver from dispatch immediately, unless they are on a ride.
+2. **Vehicles** tab, **Add a vehicle**: number, type, model, seats and the RC and insurance expiry dates. Upload the RC book and the insurance (JPG, PNG or PDF, up to 3 MB each). A vehicle can be used by one driver at a time.
+3. **Drivers** tab, **Add a driver**: name, mobile, one of the **free vehicles**, licence number and licence expiry. The driver is created **not approved**. They can log in, but they cannot go online or get rides.
+4. Upload the driver's photo and licence.
+5. Press **Approve**. The server refuses unless the driver has a vehicle, all four documents are uploaded (photo and licence on the driver, RC and insurance on the vehicle), the licence number is filled in, and nothing has expired.
+6. To move a driver to another vehicle, edit the driver and choose a different free vehicle. The old vehicle becomes free. If the new vehicle is missing a document or one has expired, the driver is suspended until it is fixed. A driver on a trip cannot be moved.
+7. A vehicle that is in use cannot be retired. Move its driver first, then press **Retire**.
+8. If a licence, RC or insurance expires, the server suspends the driver automatically (within 30 seconds of midnight IST) and they go offline. Update the date after it is renewed and press Approve again.
+9. **Suspend** removes a driver from dispatch immediately, unless they are on a ride.
 
-Every add, document upload, approval and suspension is recorded with the admin who did it.
+Every add, document upload, vehicle change, approval and suspension is recorded with the admin who did it.
 Documents are stored in the database, so your daily `pg_dump` backs them up. Only the dispatcher login can view them.
+
+When upgrading from a version without vehicles, `npm run migrate` turns each existing driver's vehicle details into a vehicle allocated to that driver and moves their RC and insurance files over. Nothing needs re-entering.
 
 ## Put it live
 

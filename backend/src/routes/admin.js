@@ -119,13 +119,30 @@ router.patch('/rides/:id', async (req, res) => {
   res.json(out(ride));
 });
 
-/* ----------------------------------------------------------------- drivers */
+/* --------------------------------------------------------- vehicles & drivers */
+
+// Vehicles belong to the company and only an admin can add them. A driver account can only be created
+// with, and approved while holding, a free active vehicle (one driver per vehicle).
+
+const VEHICLE_DOC_KINDS = ['rc', 'insurance'];
+const VEHICLE_DOC_LABEL = { rc: 'RC book', insurance: 'insurance' };
+const DOC_KINDS = ['photo', 'licence'];
+const DOC_LABEL = { photo: 'driver photo', licence: 'licence' };
+
+const VEHICLE_SELECT = `
+  SELECT v.id, v.vehicle_type, v.vehicle_number, v.vehicle_model, v.seats, v.rc_expiry, v.insurance_expiry,
+         v.active, v.created_at, d.user_id AS driver_id, u.name AS driver_name, u.phone AS driver_phone,
+         COALESCE((SELECT array_agg(kind) FROM vehicle_documents x WHERE x.vehicle_id = v.id), '{}') AS documents
+  FROM vehicles v
+  LEFT JOIN drivers d ON d.vehicle_id = v.id
+  LEFT JOIN users u ON u.id = d.user_id`;
 
 const DRIVER_SELECT = `
-  SELECT u.id, u.name, u.phone, u.is_active, d.vehicle_type, d.vehicle_number, d.vehicle_model, d.seats,
+  SELECT u.id, u.name, u.phone, u.is_active, d.vehicle_id, d.vehicle_type, d.vehicle_number, d.vehicle_model, d.seats,
          d.licence_no, d.licence_expiry, d.rc_expiry, d.insurance_expiry, d.approved, d.status, d.lat, d.lng, d.last_seen,
          d.approved_at,
-         COALESCE((SELECT array_agg(kind) FROM driver_documents x WHERE x.driver_id = u.id), '{}') AS documents,
+         COALESCE((SELECT array_agg(kind) FROM driver_documents x WHERE x.driver_id = u.id AND x.kind IN ('photo','licence')), '{}')
+           || COALESCE((SELECT array_agg(kind) FROM vehicle_documents x WHERE x.vehicle_id = d.vehicle_id), '{}') AS documents,
          CASE WHEN d.rating_count > 0 THEN ROUND(d.rating_sum::numeric / d.rating_count, 1) END AS rating,
          (SELECT COUNT(*) FROM rides r WHERE r.driver_id = u.id AND r.status = 'completed'
             AND ${IST_DATE('r.completed_at')} = ${TODAY}) AS trips_today,
@@ -133,25 +150,172 @@ const DRIVER_SELECT = `
             AND ${IST_DATE('e.at')} = ${TODAY}) AS cancels_today
   FROM drivers d JOIN users u ON u.id = d.user_id`;
 
-const DOC_KINDS = ['photo', 'licence', 'rc', 'insurance'];
-const DOC_LABEL = { photo: 'driver photo', licence: 'licence', rc: 'RC book', insurance: 'insurance' };
 const logDriver = (c, driverId, adminId, action, note) =>
   c.query('INSERT INTO driver_events (driver_id, admin_id, action, note) VALUES ($1,$2,$3,$4)', [driverId, adminId, action, note ?? null]);
 
+const isUniqueViolation = (e) => e && e.code === '23505';
+
+// Copies the vehicle's details onto its driver's row, which dispatch and ride queries read directly.
+const mirrorVehicle = (c, vehicleId) =>
+  c.query(
+    `UPDATE drivers d SET vehicle_type = v.vehicle_type, vehicle_number = v.vehicle_number, vehicle_model = v.vehicle_model,
+            seats = v.seats, rc_expiry = v.rc_expiry, insurance_expiry = v.insurance_expiry
+     FROM vehicles v WHERE v.id = $1 AND d.vehicle_id = v.id`,
+    [vehicleId]
+  );
+
+// Locks the vehicle and checks that this driver may take it. Returns the vehicle row.
+async function lockFreeVehicle(c, vehicleId, forDriverId) {
+  const v = (await c.query('SELECT * FROM vehicles WHERE id = $1 FOR UPDATE', [vehicleId])).rows[0];
+  if (!v) throw new HttpError(404, 'Vehicle not found');
+  if (!v.active) throw new HttpError(409, 'This vehicle is not active');
+  const holder = (
+    await c.query(
+      `SELECT d.user_id, u.name FROM drivers d JOIN users u ON u.id = d.user_id WHERE d.vehicle_id = $1 AND d.user_id <> $2`,
+      [vehicleId, forDriverId ?? 0]
+    )
+  ).rows[0];
+  if (holder) throw new HttpError(409, `This vehicle is already allocated to ${holder.name}`);
+  return v;
+}
+
+const FILE_TYPES = {
+  'image/jpeg': (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+  'image/png': (b) => b.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])),
+  'application/pdf': (b) => b.subarray(0, 4).toString('latin1') === '%PDF',
+};
+const rawFile = express.raw({ type: Object.keys(FILE_TYPES), limit: '3mb' });
+
+// Validates an uploaded document (the raw file body) and returns { mime, body }.
+function uploadedFile(req) {
+  const mime = (req.headers['content-type'] || '').split(';')[0].trim();
+  const body = req.body;
+  if (!FILE_TYPES[mime] || !Buffer.isBuffer(body) || !body.length) throw new HttpError(400, 'Send a JPG, PNG or PDF file');
+  if (!FILE_TYPES[mime](body)) throw new HttpError(400, 'The file content does not match its type');
+  return { mime, body };
+}
+const kindParam = (req, kinds, what) => {
+  if (!kinds.includes(req.params.kind)) throw new HttpError(400, `${what} document must be one of: ${kinds.join(', ')}`);
+  return req.params.kind;
+};
+
+/* vehicles */
+
+router.get('/vehicles', async (req, res) => {
+  const free = req.query.free === '1' || req.query.free === 'true';
+  const { rows } = await db.query(`${VEHICLE_SELECT} ${free ? 'WHERE v.active AND d.user_id IS NULL' : ''} ORDER BY v.vehicle_number`);
+  res.json(camelize(rows));
+});
+
+router.post('/vehicles', async (req, res) => {
+  const b = S.newVehicle.parse(req.body);
+  const known = await db.query('SELECT 1 FROM fare_rules WHERE vehicle_type = $1', [b.vehicleType]);
+  if (!known.rowCount) throw new HttpError(400, 'Choose a vehicle type that has a fare rule');
+  let id;
+  try {
+    const r = await db.query(
+      `INSERT INTO vehicles (vehicle_type, vehicle_number, vehicle_model, seats, rc_expiry, insurance_expiry, created_by)
+       VALUES ($1,$2,$3,COALESCE($4, 4),$5,$6,$7) RETURNING id`,
+      [b.vehicleType, b.vehicleNumber.toUpperCase(), b.vehicleModel ?? null, b.seats ?? null, b.rcExpiry ?? null, b.insuranceExpiry ?? null, req.user.id]
+    );
+    id = r.rows[0].id;
+  } catch (e) {
+    if (isUniqueViolation(e)) throw new HttpError(409, 'A vehicle with this number already exists');
+    throw e;
+  }
+  const { rows } = await db.query(`${VEHICLE_SELECT} WHERE v.id = $1`, [id]);
+  res.status(201).json(camelize(rows[0]));
+});
+
+router.patch('/vehicles/:id', async (req, res) => {
+  const id = idParam(req);
+  const b = S.patchVehicle.parse(req.body);
+  const cols = {
+    vehicleType: 'vehicle_type', vehicleNumber: 'vehicle_number', vehicleModel: 'vehicle_model', seats: 'seats',
+    rcExpiry: 'rc_expiry', insuranceExpiry: 'insurance_expiry', active: 'active',
+  };
+  const sets = [];
+  const p = [id];
+  for (const [key, col] of Object.entries(cols)) {
+    if (b[key] !== undefined) {
+      p.push(key === 'vehicleNumber' ? b[key].toUpperCase() : b[key]);
+      sets.push(`${col} = $${p.length}`);
+    }
+  }
+  if (!sets.length) throw new HttpError(400, 'Nothing to change');
+  try {
+    await db.tx(async (c) => {
+      if (b.vehicleType) {
+        const known = await c.query('SELECT 1 FROM fare_rules WHERE vehicle_type = $1', [b.vehicleType]);
+        if (!known.rowCount) throw new HttpError(400, 'Choose a vehicle type that has a fare rule');
+      }
+      if (b.active === false) {
+        const held = await c.query(`SELECT 1 FROM drivers WHERE vehicle_id = $1`, [id]);
+        if (held.rowCount) throw new HttpError(409, 'A driver is using this vehicle. Move the driver to another vehicle first.');
+      }
+      const r = await c.query(`UPDATE vehicles SET ${sets.join(', ')} WHERE id = $1`, p);
+      if (!r.rowCount) throw new HttpError(404, 'Vehicle not found');
+      await mirrorVehicle(c, id);
+    });
+  } catch (e) {
+    if (isUniqueViolation(e)) throw new HttpError(409, 'A vehicle with this number already exists');
+    throw e;
+  }
+  const { rows } = await db.query(`${VEHICLE_SELECT} WHERE v.id = $1`, [id]);
+  const driverId = rows[0].driver_id;
+  if (driverId) rt.toAdmins('driver:status', { driverId, status: null });
+  res.json(camelize(rows[0]));
+});
+
+router.put('/vehicles/:id/documents/:kind', rawFile, async (req, res) => {
+  const id = idParam(req);
+  const kind = kindParam(req, VEHICLE_DOC_KINDS, 'Vehicle');
+  const { mime, body } = uploadedFile(req);
+  const v = await db.query('SELECT 1 FROM vehicles WHERE id = $1', [id]);
+  if (!v.rowCount) throw new HttpError(404, 'Vehicle not found');
+  await db.query(
+    `INSERT INTO vehicle_documents (vehicle_id, kind, mime, data, uploaded_by) VALUES ($1,$2,$3,$4,$5)
+     ON CONFLICT (vehicle_id, kind) DO UPDATE SET mime = $3, data = $4, uploaded_by = $5, uploaded_at = now()`,
+    [id, kind, mime, body, req.user.id]
+  );
+  res.json({ ok: true });
+});
+
+router.get('/vehicles/:id/documents/:kind', async (req, res) => {
+  const { rows } = await db.query('SELECT mime, data FROM vehicle_documents WHERE vehicle_id = $1 AND kind = $2', [
+    idParam(req),
+    kindParam(req, VEHICLE_DOC_KINDS, 'Vehicle'),
+  ]);
+  if (!rows[0]) throw new HttpError(404, 'Not uploaded yet');
+  res.set({ 'Content-Type': rows[0].mime, 'Cache-Control': 'private, no-store' }).send(rows[0].data);
+});
+
+/* drivers */
+
 // Returns why this driver cannot be approved yet, or null when every check passes.
 async function approvalProblem(c, id) {
-  const d = (await c.query(
-    `SELECT licence_no, licence_expiry::text AS licence_expiry, rc_expiry::text AS rc_expiry,
-            insurance_expiry::text AS insurance_expiry, ${TODAY}::text AS today,
-            COALESCE((SELECT array_agg(kind) FROM driver_documents x WHERE x.driver_id = d.user_id), '{}') AS docs
-     FROM drivers d WHERE user_id = $1`, [id])).rows[0];
+  const d = (
+    await c.query(
+      `SELECT d.licence_no, d.licence_expiry::text AS licence_expiry, d.vehicle_id, v.active AS vehicle_active,
+              v.rc_expiry::text AS rc_expiry, v.insurance_expiry::text AS insurance_expiry, ${TODAY}::text AS today,
+              COALESCE((SELECT array_agg(kind) FROM driver_documents x WHERE x.driver_id = d.user_id), '{}') AS docs,
+              COALESCE((SELECT array_agg(kind) FROM vehicle_documents x WHERE x.vehicle_id = d.vehicle_id), '{}') AS vdocs
+       FROM drivers d LEFT JOIN vehicles v ON v.id = d.vehicle_id WHERE d.user_id = $1`,
+      [id]
+    )
+  ).rows[0];
   if (!d) throw new HttpError(404, 'Driver not found');
-  const missing = DOC_KINDS.filter((k) => !d.docs.includes(k)).map((k) => DOC_LABEL[k]);
+  if (!d.vehicle_id) return 'Allocate a vehicle to this driver first';
+  if (!d.vehicle_active) return 'The allocated vehicle is not active. Allocate another vehicle.';
+  const missing = [
+    ...DOC_KINDS.filter((k) => !d.docs.includes(k)).map((k) => DOC_LABEL[k]),
+    ...VEHICLE_DOC_KINDS.filter((k) => !d.vdocs.includes(k)).map((k) => VEHICLE_DOC_LABEL[k]),
+  ];
   if (missing.length) return `Upload the ${missing.join(', ')} first`;
   if (!d.licence_no) return 'Enter the licence number first';
   for (const [field, label] of [['licence_expiry', 'Licence'], ['rc_expiry', 'RC'], ['insurance_expiry', 'Insurance']]) {
     if (!d[field]) return `Enter the ${label} expiry date first`;
-    if (d[field] < d.today) return `${label} has expired. Update it after the driver renews.`; // YYYY-MM-DD compares as text
+    if (d[field] < d.today) return `${label} has expired. Update it after it is renewed.`; // YYYY-MM-DD compares as text
   }
   return null;
 }
@@ -163,21 +327,29 @@ router.get('/drivers', async (_req, res) => {
 
 router.post('/drivers', async (req, res) => {
   const b = S.newDriver.parse(req.body);
-  const id = await db.tx(async (c) => {
-    const existing = (await c.query('SELECT id, role FROM users WHERE phone = $1', [b.phone])).rows[0];
-    if (existing && existing.role !== 'customer') throw new HttpError(409, 'This phone number is already registered as a driver or admin');
-    const user = existing
-      ? (await c.query(`UPDATE users SET role = 'driver', name = $2 WHERE id = $1 RETURNING id`, [existing.id, b.name])).rows[0]
-      : (await c.query(`INSERT INTO users (phone, name, role) VALUES ($1, $2, 'driver') RETURNING id`, [b.phone, b.name])).rows[0];
-    await c.query(
-      `INSERT INTO drivers (user_id, vehicle_type, vehicle_number, vehicle_model, seats, licence_no, licence_expiry, rc_expiry, insurance_expiry)
-       VALUES ($1,$2,$3,$4,COALESCE($5, 4),$6,$7,$8,$9)`,
-      [user.id, b.vehicleType, b.vehicleNumber.toUpperCase(), b.vehicleModel ?? null, b.seats ?? null,
-       b.licenceNo ?? null, b.licenceExpiry ?? null, b.rcExpiry ?? null, b.insuranceExpiry ?? null]
-    );
-    await logDriver(c, user.id, req.user.id, 'added');
-    return user.id;
-  });
+  let id;
+  try {
+    id = await db.tx(async (c) => {
+      const v = await lockFreeVehicle(c, b.vehicleId, null);
+      const existing = (await c.query('SELECT id, role FROM users WHERE phone = $1', [b.phone])).rows[0];
+      if (existing && existing.role !== 'customer') throw new HttpError(409, 'This phone number is already registered as a driver or admin');
+      const user = existing
+        ? (await c.query(`UPDATE users SET role = 'driver', name = $2 WHERE id = $1 RETURNING id`, [existing.id, b.name])).rows[0]
+        : (await c.query(`INSERT INTO users (phone, name, role) VALUES ($1, $2, 'driver') RETURNING id`, [b.phone, b.name])).rows[0];
+      await c.query(
+        `INSERT INTO drivers (user_id, vehicle_id, vehicle_type, vehicle_number, vehicle_model, seats, licence_no, licence_expiry,
+                              rc_expiry, insurance_expiry)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [user.id, v.id, v.vehicle_type, v.vehicle_number, v.vehicle_model, v.seats, b.licenceNo ?? null, b.licenceExpiry ?? null,
+         v.rc_expiry, v.insurance_expiry]
+      );
+      await logDriver(c, user.id, req.user.id, 'added', v.vehicle_number);
+      return user.id;
+    });
+  } catch (e) {
+    if (isUniqueViolation(e)) throw new HttpError(409, 'This vehicle is already allocated to another driver');
+    throw e;
+  }
   const { rows } = await db.query(`${DRIVER_SELECT} WHERE u.id = $1`, [id]);
   res.status(201).json(camelize(rows[0]));
 });
@@ -185,15 +357,12 @@ router.post('/drivers', async (req, res) => {
 router.patch('/drivers/:id', async (req, res) => {
   const id = idParam(req);
   const b = S.patchDriver.parse(req.body);
-  const cols = {
-    vehicleType: 'vehicle_type', vehicleNumber: 'vehicle_number', vehicleModel: 'vehicle_model', seats: 'seats',
-    licenceNo: 'licence_no', licenceExpiry: 'licence_expiry', rcExpiry: 'rc_expiry', insuranceExpiry: 'insurance_expiry', approved: 'approved',
-  };
+  const cols = { licenceNo: 'licence_no', licenceExpiry: 'licence_expiry', approved: 'approved' };
   const sets = [];
   const p = [id];
   for (const [key, col] of Object.entries(cols)) {
     if (b[key] !== undefined) {
-      p.push(key === 'vehicleNumber' ? b[key].toUpperCase() : b[key]);
+      p.push(b[key]);
       sets.push(`${col} = $${p.length}`);
     }
   }
@@ -202,43 +371,55 @@ router.patch('/drivers/:id', async (req, res) => {
     p.push(req.user.id);
     sets.push('approved_at = now()', `approved_by = $${p.length}`);
   }
-  await db.tx(async (c) => {
-    if (b.name) await c.query(`UPDATE users SET name = $2 WHERE id = $1 AND role = 'driver'`, [id, b.name]);
-    if (sets.length) {
-      const r = await c.query(`UPDATE drivers SET ${sets.join(', ')} WHERE user_id = $1`, p);
-      if (!r.rowCount) throw new HttpError(404, 'Driver not found');
-    }
-    // Checked after the update, so one request can fix an expiry date and approve; a failure rolls everything back.
-    if (b.approved === true) {
-      const problem = await approvalProblem(c, id);
-      if (problem) throw new HttpError(409, problem);
-    }
-    if (b.approved !== undefined) await logDriver(c, id, req.user.id, b.approved ? 'approved' : 'suspended');
-  });
+  try {
+    await db.tx(async (c) => {
+      const cur = (await c.query('SELECT vehicle_id, status, approved FROM drivers WHERE user_id = $1 FOR UPDATE', [id])).rows[0];
+      if (!cur) throw new HttpError(404, 'Driver not found');
+      if (b.name) await c.query(`UPDATE users SET name = $2 WHERE id = $1 AND role = 'driver'`, [id, b.name]);
+
+      // Moving the driver to another company vehicle.
+      let vehicleChanged = false;
+      if (b.vehicleId !== undefined && b.vehicleId !== cur.vehicle_id) {
+        if (cur.status === 'busy') throw new HttpError(409, 'The driver is on a trip. Change the vehicle after it ends.');
+        const v = await lockFreeVehicle(c, b.vehicleId, id);
+        await c.query(`UPDATE drivers SET vehicle_id = NULL WHERE user_id = $1`, [id]); // frees the old vehicle first
+        await c.query(`UPDATE drivers SET vehicle_id = $2 WHERE user_id = $1`, [id, v.id]);
+        await mirrorVehicle(c, v.id);
+        await logDriver(c, id, req.user.id, 'vehicle', v.vehicle_number);
+        vehicleChanged = true;
+      }
+      if (sets.length) await c.query(`UPDATE drivers SET ${sets.join(', ')} WHERE user_id = $1`, p);
+
+      // Checked after the update, so one request can fix an expiry date and approve; a failure rolls everything back.
+      if (b.approved === true) {
+        const problem = await approvalProblem(c, id);
+        if (problem) throw new HttpError(409, problem);
+      }
+      // An approved driver who is moved to a vehicle that is not ready must be approved again.
+      if (vehicleChanged && cur.approved && b.approved !== true) {
+        const problem = await approvalProblem(c, id);
+        if (problem) {
+          await c.query(`UPDATE drivers SET approved = FALSE, status = 'offline' WHERE user_id = $1`, [id]);
+          await logDriver(c, id, req.user.id, 'suspended', `New vehicle not ready: ${problem}`);
+        }
+      }
+      if (b.approved !== undefined) await logDriver(c, id, req.user.id, b.approved ? 'approved' : 'suspended');
+    });
+  } catch (e) {
+    if (isUniqueViolation(e)) throw new HttpError(409, 'This vehicle is already allocated to another driver');
+    throw e;
+  }
   const { rows } = await db.query(`${DRIVER_SELECT} WHERE u.id = $1`, [id]);
   if (!rows[0]) throw new HttpError(404, 'Driver not found');
   rt.toAdmins('driver:status', { driverId: id, status: rows[0].status });
   res.json(camelize(rows[0]));
 });
 
-// Documents are sent as the raw file (image/jpeg, image/png or application/pdf), up to 3 MB.
-const FILE_TYPES = {
-  'image/jpeg': (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
-  'image/png': (b) => b.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])),
-  'application/pdf': (b) => b.subarray(0, 4).toString('latin1') === '%PDF',
-};
-const docKind = (req) => {
-  if (!DOC_KINDS.includes(req.params.kind)) throw new HttpError(400, `Document must be one of: ${DOC_KINDS.join(', ')}`);
-  return req.params.kind;
-};
-
-router.put('/drivers/:id/documents/:kind', express.raw({ type: Object.keys(FILE_TYPES), limit: '3mb' }), async (req, res) => {
+// Driver documents (photo, licence). RC and insurance belong to the vehicle: see /vehicles/:id/documents.
+router.put('/drivers/:id/documents/:kind', rawFile, async (req, res) => {
   const id = idParam(req);
-  const kind = docKind(req);
-  const mime = (req.headers['content-type'] || '').split(';')[0].trim();
-  const body = req.body;
-  if (!FILE_TYPES[mime] || !Buffer.isBuffer(body) || !body.length) throw new HttpError(400, 'Send a JPG, PNG or PDF file');
-  if (!FILE_TYPES[mime](body)) throw new HttpError(400, 'The file content does not match its type');
+  const kind = kindParam(req, DOC_KINDS, 'Driver');
+  const { mime, body } = uploadedFile(req);
   await db.tx(async (c) => {
     const d = await c.query('SELECT 1 FROM drivers WHERE user_id = $1', [id]);
     if (!d.rowCount) throw new HttpError(404, 'Driver not found');
@@ -253,7 +434,10 @@ router.put('/drivers/:id/documents/:kind', express.raw({ type: Object.keys(FILE_
 });
 
 router.get('/drivers/:id/documents/:kind', async (req, res) => {
-  const { rows } = await db.query('SELECT mime, data FROM driver_documents WHERE driver_id = $1 AND kind = $2', [idParam(req), docKind(req)]);
+  const { rows } = await db.query('SELECT mime, data FROM driver_documents WHERE driver_id = $1 AND kind = $2', [
+    idParam(req),
+    kindParam(req, DOC_KINDS, 'Driver'),
+  ]);
   if (!rows[0]) throw new HttpError(404, 'Not uploaded yet');
   res.set({ 'Content-Type': rows[0].mime, 'Cache-Control': 'private, no-store' }).send(rows[0].data);
 });

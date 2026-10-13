@@ -61,12 +61,25 @@ async function uploadDoc(driverId, kind, token, body = JPEG, type = 'image/jpeg'
   return { status: res.status, body: await res.json().catch(() => null) };
 }
 
-// Adds a driver, uploads all four documents and approves them, as the office would.
+async function uploadVehicleDoc(vehicleId, kind, token, body = JPEG, type = 'image/jpeg') {
+  const res = await fetch(`${base}/api/admin/vehicles/${vehicleId}/documents/${kind}`, {
+    method: 'PUT', headers: { 'Content-Type': type, Authorization: `Bearer ${token}` }, body,
+  });
+  return { status: res.status, body: await res.json().catch(() => null) };
+}
+
+// Companies own their cars: the admin adds the vehicle first, with valid RC and insurance dates.
+async function addVehicle(admin, fields) {
+  return ok('POST', '/api/admin/vehicles', { rcExpiry: '2099-01-01', insuranceExpiry: '2099-01-01', ...fields }, admin.token);
+}
+
+// Adds a vehicle and a driver on it, uploads every document and approves the driver, as the office would.
 async function addApprovedDriver(admin, fields) {
-  const d = await ok('POST', '/api/admin/drivers', { ...DOC_FIELDS, ...fields }, admin.token);
-  for (const kind of ['photo', 'licence', 'rc', 'insurance']) {
-    assert.equal((await uploadDoc(d.id, kind, admin.token)).status, 200);
-  }
+  const { phone, name, ...vehicleFields } = fields;
+  const v = await addVehicle(admin, vehicleFields);
+  for (const kind of ['rc', 'insurance']) assert.equal((await uploadVehicleDoc(v.id, kind, admin.token)).status, 200);
+  const d = await ok('POST', '/api/admin/drivers', { phone, name, vehicleId: v.id, licenceNo: DOC_FIELDS.licenceNo, licenceExpiry: DOC_FIELDS.licenceExpiry }, admin.token);
+  for (const kind of ['photo', 'licence']) assert.equal((await uploadDoc(d.id, kind, admin.token)).status, 200);
   await ok('PATCH', `/api/admin/drivers/${d.id}`, { approved: true }, admin.token);
   return d;
 }
@@ -363,10 +376,12 @@ test('phone booking: unassigned alert, manual assign, outstation pricing, permis
 
 test('a new driver stays blocked until the admin has checked and approved the documents', async () => {
   const admin = await ok('POST', '/api/auth/admin-login', { phone: '9000000001', password: 'admin-pass-1' });
+  const veh = await addVehicle(admin, { vehicleType: 'sedan', vehicleNumber: 'TN 29 EF 9999' });
   const d = await ok('POST', '/api/admin/drivers', {
-    phone: '9000000031', name: 'Ravi', vehicleType: 'sedan', vehicleNumber: 'TN 29 EF 9999', ...DOC_FIELDS,
+    phone: '9000000031', name: 'Ravi', vehicleId: veh.id, licenceNo: 'TN0120240001234', licenceExpiry: '2099-01-01',
   }, admin.token);
   assert.equal(d.approved, false, 'new drivers start unapproved');
+  assert.equal(d.vehicleNumber, 'TN 29 EF 9999', 'the driver carries the allocated vehicle');
   const ravi = await loginWithOtp('9000000031');
   assert.equal(ravi.user.role, 'driver');
   assert.equal((await api('POST', '/api/driver/status', { online: true, lat: 12.13, lng: 78.16 }, ravi.token)).status, 403);
@@ -376,42 +391,112 @@ test('a new driver stays blocked until the admin has checked and approved the do
   assert.equal(early.status, 409);
   assert.match(early.body.error, /Upload the/);
 
-  // Upload validation: wrong type, file that is not what it claims, bad kind, non-admin
+  // Upload validation: wrong type, file that is not what it claims, bad kind, non-admin, too large
   assert.equal((await uploadDoc(d.id, 'photo', admin.token, Buffer.from('hello'), 'text/plain')).status, 400);
   assert.equal((await uploadDoc(d.id, 'photo', admin.token, Buffer.from('not a jpeg at all'))).status, 400);
   assert.equal((await uploadDoc(d.id, 'passport', admin.token)).status, 400);
+  assert.equal((await uploadDoc(d.id, 'rc', admin.token)).status, 400, 'RC belongs to the vehicle, not the driver');
   assert.equal((await uploadDoc(d.id, 'photo', ravi.token)).status, 403);
   assert.equal((await uploadDoc(d.id, 'photo', admin.token, Buffer.alloc(3.5 * 1024 * 1024, 0xff))).status, 413);
+  assert.equal((await uploadVehicleDoc(veh.id, 'photo', admin.token)).status, 400, 'a vehicle has no photo document');
+  assert.equal((await uploadVehicleDoc(veh.id, 'rc', ravi.token)).status, 403);
 
-  for (const kind of ['photo', 'licence', 'rc']) await uploadDoc(d.id, kind, admin.token);
+  for (const kind of ['photo', 'licence']) await uploadDoc(d.id, kind, admin.token);
+  await uploadVehicleDoc(veh.id, 'rc', admin.token);
   assert.match((await api('PATCH', `/api/admin/drivers/${d.id}`, { approved: true }, admin.token)).body.error, /insurance/);
-  await uploadDoc(d.id, 'insurance', admin.token);
+  await uploadVehicleDoc(veh.id, 'insurance', admin.token);
 
-  // An expired document blocks approval, and nothing is half-saved
-  const expired = await api('PATCH', `/api/admin/drivers/${d.id}`, { approved: true, insuranceExpiry: '2020-01-01' }, admin.token);
+  // An expired vehicle document blocks approval, and nothing is half-saved
+  await ok('PATCH', `/api/admin/vehicles/${veh.id}`, { insuranceExpiry: '2020-01-01' }, admin.token);
+  const expired = await api('PATCH', `/api/admin/drivers/${d.id}`, { approved: true }, admin.token);
   assert.equal(expired.status, 409);
   assert.match(expired.body.error, /expired/);
   assert.equal((await ok('GET', '/api/admin/drivers', null, admin.token)).find((x) => x.id === d.id).approved, false);
 
-  const approved = await ok('PATCH', `/api/admin/drivers/${d.id}`, { approved: true, insuranceExpiry: '2099-01-01' }, admin.token);
+  await ok('PATCH', `/api/admin/vehicles/${veh.id}`, { insuranceExpiry: '2099-01-01' }, admin.token);
+  const approved = await ok('PATCH', `/api/admin/drivers/${d.id}`, { approved: true }, admin.token);
   assert.equal(approved.approved, true);
   assert.deepEqual([...approved.documents].sort(), ['insurance', 'licence', 'photo', 'rc']);
   await ok('POST', '/api/driver/status', { online: true, lat: 12.13, lng: 78.16 }, ravi.token);
 
-  // The document can be viewed by the admin only
+  // Documents can be viewed by the admin only
   const doc = await fetch(`${base}/api/admin/drivers/${d.id}/documents/licence`, { headers: { Authorization: `Bearer ${admin.token}` } });
   assert.equal(doc.status, 200);
   assert.equal(doc.headers.get('content-type'), 'image/jpeg');
   assert.equal((await api('GET', `/api/admin/drivers/${d.id}/documents/licence`, null, ravi.token)).status, 403);
+  const vdoc = await fetch(`${base}/api/admin/vehicles/${veh.id}/documents/rc`, { headers: { Authorization: `Bearer ${admin.token}` } });
+  assert.equal(vdoc.status, 200);
+  assert.equal((await api('GET', `/api/admin/vehicles/${veh.id}/documents/rc`, null, ravi.token)).status, 403);
 
   // A document that expires later suspends the driver automatically
-  await db.query(`UPDATE drivers SET rc_expiry = '2020-01-01' WHERE user_id = $1`, [d.id]);
+  await ok('PATCH', `/api/admin/vehicles/${veh.id}`, { rcExpiry: '2020-01-01' }, admin.token);
   await require('../src/services/rides').tick();
   const after = (await ok('GET', '/api/admin/drivers', null, admin.token)).find((x) => x.id === d.id);
   assert.equal(after.approved, false);
   assert.equal(after.status, 'offline');
   const events = await ok('GET', `/api/admin/drivers/${d.id}/events`, null, admin.token);
   assert.deepEqual(events.map((e) => e.action).slice(0, 2), ['suspended', 'approved']);
+});
+
+test('only an admin adds company vehicles, and a driver needs a free one allocated', async () => {
+  const admin = await ok('POST', '/api/auth/admin-login', { phone: '9000000001', password: 'admin-pass-1' });
+  const cust = await loginWithOtp('9000000091', 'Not Admin');
+
+  // Only the admin can see or add vehicles
+  assert.equal((await api('GET', '/api/admin/vehicles', null, cust.token)).status, 403);
+  assert.equal((await api('POST', '/api/admin/vehicles', { vehicleType: 'sedan', vehicleNumber: 'TN 29 ZZ 0001' }, cust.token)).status, 403);
+  assert.equal((await api('GET', '/api/admin/vehicles')).status, 401);
+
+  // Vehicle validation
+  assert.equal((await api('POST', '/api/admin/vehicles', { vehicleType: 'spaceship', vehicleNumber: 'TN 29 ZZ 0002' }, admin.token)).status, 400);
+  const v1 = await ok('POST', '/api/admin/vehicles', { vehicleType: 'sedan', vehicleNumber: 'tn 29 zz 1001', vehicleModel: 'Dzire' }, admin.token);
+  const v2 = await addVehicle(admin, { vehicleType: 'suv', vehicleNumber: 'TN 29 ZZ 1002', vehicleModel: 'Innova' });
+  assert.equal(v1.vehicleNumber, 'TN 29 ZZ 1001');
+  assert.equal(v1.active, true);
+  assert.equal(v1.driverId, null);
+  assert.equal((await api('POST', '/api/admin/vehicles', { vehicleType: 'sedan', vehicleNumber: 'TN 29 ZZ 1001' }, admin.token)).status, 409, 'duplicate number');
+
+  // A driver cannot be created without an allocated vehicle
+  assert.equal((await api('POST', '/api/admin/drivers', { phone: '9000000092', name: 'No Car' }, admin.token)).status, 400);
+  assert.equal((await api('POST', '/api/admin/drivers', { phone: '9000000092', name: 'No Car', vehicleId: 999999 }, admin.token)).status, 404);
+
+  const a = await ok('POST', '/api/admin/drivers', { phone: '9000000092', name: 'Driver A', vehicleId: v1.id }, admin.token);
+  assert.equal(a.vehicleId, v1.id);
+  assert.equal(a.vehicleType, 'sedan');
+  assert.equal(a.vehicleModel, 'Dzire');
+
+  // One driver per vehicle
+  const clash = await api('POST', '/api/admin/drivers', { phone: '9000000093', name: 'Driver B', vehicleId: v1.id }, admin.token);
+  assert.equal(clash.status, 409);
+  assert.match(clash.body.error, /already allocated to Driver A/);
+  const free = await ok('GET', '/api/admin/vehicles?free=1', null, admin.token);
+  assert.ok(free.some((v) => v.id === v2.id), 'unallocated vehicle is listed as free');
+  assert.ok(!free.some((v) => v.id === v1.id), 'allocated vehicle is not free');
+
+  // Editing a vehicle updates its driver's copy
+  await ok('PATCH', `/api/admin/vehicles/${v1.id}`, { vehicleModel: 'Dzire ZXI' }, admin.token);
+  assert.equal((await ok('GET', '/api/admin/drivers', null, admin.token)).find((x) => x.id === a.id).vehicleModel, 'Dzire ZXI');
+
+  // A vehicle in use cannot be retired; moving the driver frees it
+  assert.equal((await api('PATCH', `/api/admin/vehicles/${v1.id}`, { active: false }, admin.token)).status, 409);
+  const moved = await ok('PATCH', `/api/admin/drivers/${a.id}`, { vehicleId: v2.id }, admin.token);
+  assert.equal(moved.vehicleNumber, 'TN 29 ZZ 1002');
+  assert.equal(moved.vehicleType, 'suv');
+  await ok('PATCH', `/api/admin/vehicles/${v1.id}`, { active: false }, admin.token);
+  const inactive = await api('POST', '/api/admin/drivers', { phone: '9000000094', name: 'Driver C', vehicleId: v1.id }, admin.token);
+  assert.equal(inactive.status, 409);
+  assert.match(inactive.body.error, /not active/);
+
+  // An approved driver moved to a vehicle without documents has to be approved again
+  const ready = await addVehicle(admin, { vehicleType: 'sedan', vehicleNumber: 'TN 29 ZZ 1003' });
+  for (const kind of ['rc', 'insurance']) await uploadVehicleDoc(ready.id, kind, admin.token);
+  const bare = await addVehicle(admin, { vehicleType: 'sedan', vehicleNumber: 'TN 29 ZZ 1004' });
+  const e = await ok('POST', '/api/admin/drivers', { phone: '9000000095', name: 'Driver E', vehicleId: ready.id, licenceNo: 'L1', licenceExpiry: '2099-01-01' }, admin.token);
+  for (const kind of ['photo', 'licence']) await uploadDoc(e.id, kind, admin.token);
+  assert.equal((await ok('PATCH', `/api/admin/drivers/${e.id}`, { approved: true }, admin.token)).approved, true);
+  const swapped = await ok('PATCH', `/api/admin/drivers/${e.id}`, { vehicleId: bare.id }, admin.token);
+  assert.equal(swapped.approved, false, 'needs re-approval for a vehicle with no RC or insurance');
+  assert.match((await api('PATCH', `/api/admin/drivers/${e.id}`, { approved: true }, admin.token)).body.error, /Upload the/);
 });
 
 test('trip OTP locks after wrong tries, extra charges are capped, a driver is never offered two rides at once', async () => {

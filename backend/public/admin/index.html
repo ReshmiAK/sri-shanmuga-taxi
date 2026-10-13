@@ -35,6 +35,7 @@
     <nav id="tabs" class="tabs" aria-label="Sections">
       <button data-tab="desk" class="on">Desk</button>
       <button data-tab="rides">Rides</button>
+      <button data-tab="vehicles">Vehicles</button>
       <button data-tab="drivers">Drivers</button>
       <button data-tab="fares">Fares</button>
       <button data-tab="reports">Reports</button>
@@ -124,6 +125,33 @@
     <div class="tablewrap"><table id="rides-table"></table></div>
   </section>
 
+  <!-- VEHICLES -->
+  <section id="tab-vehicles" class="page" hidden>
+    <details id="veh-details" class="card">
+      <summary id="veh-title">Add a vehicle</summary>
+      <form id="veh-form" class="grid">
+        <input type="hidden" id="vh-id">
+        <label>Vehicle type<select id="vh-type"></select></label>
+        <label>Vehicle number<input id="vh-number" placeholder="TN 29 AB 1234" required></label>
+        <label>Model<input id="vh-model" placeholder="Swift Dzire"></label>
+        <label>Seats<input id="vh-seats" type="number" min="1" max="30"></label>
+        <label>RC expiry<input id="vh-rc-exp" type="date"></label>
+        <label>Insurance expiry<input id="vh-ins-exp" type="date"></label>
+        <div class="actions end">
+          <button type="button" class="btn ghost" id="vh-reset">Clear</button>
+          <button type="submit" class="btn primary">Save vehicle</button>
+        </div>
+      </form>
+      <div id="vh-docs" hidden>
+        <h3>Vehicle documents</h3>
+        <p class="muted">Upload the RC book and insurance (JPG, PNG or PDF, up to 3 MB). They are checked when you approve the driver who uses this vehicle.</p>
+        <table id="vh-docs-table"></table>
+      </div>
+      <p class="muted">Only you can add vehicles. Add the vehicle first, then give it to a driver on the <b>Drivers</b> tab. A vehicle can be used by one driver at a time.</p>
+    </details>
+    <div class="tablewrap"><table id="vehicles-table"></table></div>
+  </section>
+
   <!-- DRIVERS -->
   <section id="tab-drivers" class="page" hidden>
     <details id="drv-details" class="card">
@@ -132,14 +160,9 @@
         <input type="hidden" id="dv-id">
         <label>Name<input id="dv-name" required></label>
         <label>Mobile<input id="dv-phone" inputmode="numeric" required></label>
-        <label>Vehicle type<select id="dv-type"></select></label>
-        <label>Vehicle number<input id="dv-number" placeholder="TN 29 AB 1234" required></label>
-        <label>Model<input id="dv-model" placeholder="Swift Dzire"></label>
-        <label>Seats<input id="dv-seats" type="number" min="1" max="30"></label>
+        <label>Company vehicle<select id="dv-vehicle" required></select></label>
         <label>Licence number<input id="dv-lic"></label>
         <label>Licence expiry<input id="dv-lic-exp" type="date"></label>
-        <label>RC expiry<input id="dv-rc-exp" type="date"></label>
-        <label>Insurance expiry<input id="dv-ins-exp" type="date"></label>
         <div class="actions end">
           <button type="button" class="btn ghost" id="dv-reset">Clear</button>
           <button type="submit" class="btn primary">Save driver</button>
@@ -147,10 +170,10 @@
       </form>
       <div id="dv-docs" hidden>
         <h3>Documents</h3>
-        <p class="muted">Check the originals in person, then upload a clear photo or PDF of each (JPG, PNG or PDF, up to 3 MB). A driver can only be approved when all four are uploaded and none has expired.</p>
+        <p class="muted">Check the originals in person, then upload a clear photo or PDF of each (JPG, PNG or PDF, up to 3 MB). The RC book and insurance belong to the vehicle: upload them on the Vehicles tab. A driver can only be approved when all four documents are uploaded and none has expired.</p>
         <table id="dv-docs-table"></table>
       </div>
-      <p class="muted">A new driver cannot take rides until you press <b>Approve</b> in the list below. Drivers log in to the app with this mobile number and an OTP.</p>
+      <p class="muted">A driver needs a free vehicle from the <b>Vehicles</b> tab, and cannot take rides until you press <b>Approve</b> in the list below. Drivers log in to the app with this mobile number and an OTP.</p>
     </details>
     <div class="tablewrap"><table id="drivers-table"></table></div>
   </section>

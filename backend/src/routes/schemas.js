@@ -57,18 +57,24 @@ const optionalDate = z
 
 const driverFields = {
   name: z.string().trim().min(1).max(80),
-  vehicleType: z.string().min(1).max(30),
+  licenceNo: z.string().trim().max(40).optional(),
+  licenceExpiry: optionalDate,
+};
+
+// A driver is always created with a free company vehicle (vehicleId) and can later be moved to another.
+const newDriver = z.object({ phone, ...driverFields, vehicleId: z.number().int().positive() });
+const patchDriver = z.object({ ...driverFields, vehicleId: z.number().int().positive(), approved: z.boolean() }).partial();
+
+const vehicleFields = {
+  vehicleType: z.string().trim().min(1).max(30),
   vehicleNumber: z.string().trim().min(3).max(20),
   vehicleModel: z.string().trim().max(60).optional(),
   seats: z.number().int().min(1).max(30).optional(),
-  licenceNo: z.string().trim().max(40).optional(),
-  licenceExpiry: optionalDate,
   rcExpiry: optionalDate,
   insuranceExpiry: optionalDate,
 };
-
-const newDriver = z.object({ phone, ...driverFields });
-const patchDriver = z.object({ ...driverFields, approved: z.boolean() }).partial();
+const newVehicle = z.object(vehicleFields);
+const patchVehicle = z.object({ ...vehicleFields, active: z.boolean() }).partial();
 
 const fareRule = z.object({
   label: z.string().trim().min(1).max(40),
@@ -86,4 +92,4 @@ const fareRule = z.object({
   active: z.boolean(),
 });
 
-module.exports = { z, phone, estimate, booking, phoneBooking, newDriver, patchDriver, fareRule };
+module.exports = { z, phone, estimate, booking, phoneBooking, newDriver, patchDriver, newVehicle, patchVehicle, fareRule };
