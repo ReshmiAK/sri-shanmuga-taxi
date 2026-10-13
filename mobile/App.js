@@ -35,7 +35,7 @@ function Shell() {
         {tabs.map(([key, label]) => (
           <Pressable key={key} style={s.tab} onPress={() => setTab(key)} accessibilityRole="tab" accessibilityState={{ selected: tab === key }}>
             <View style={[s.tabPill, tab === key && s.tabPillOn]}>
-              <Text style={[s.tabText, tab === key && { color: C.plateInk }]}>{label}</Text>
+              <Text style={[s.tabText, tab === key && { color: C.ink, fontWeight: '800' }]}>{label}</Text>
             </View>
           </Pressable>
         ))}
@@ -78,9 +78,9 @@ export default function App() {
 
 const s = StyleSheet.create({
   center: { flex: 1, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },
-  bar: { flexDirection: 'row', backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: C.line, paddingTop: 8 },
+  bar: { flexDirection: 'row', backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: C.line, paddingTop: 6 },
   tab: { flex: 1, alignItems: 'center' },
-  tabPill: { paddingHorizontal: 18, paddingVertical: 8, borderRadius: 18 },
-  tabPillOn: { backgroundColor: C.plate },
+  tabPill: { paddingHorizontal: 18, paddingVertical: 7, borderRadius: 18 },
+  tabPillOn: { backgroundColor: C.fill },
   tabText: { fontSize: 14, fontWeight: '600', color: C.muted },
 });

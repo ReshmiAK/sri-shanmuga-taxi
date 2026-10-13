@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LiveMap } from '../components/LiveMap';
 import { api } from '../api';
@@ -105,47 +105,81 @@ export function RideScreen() {
   const canCancel = ['requested', 'assigned', 'arrived'].includes(ride.status);
   const hasDriver = ride.driverId && ['assigned', 'arrived', 'started'].includes(ride.status);
 
+  const initial = (ride.driverName || '?').trim().charAt(0).toUpperCase();
+  const showOtp = ride.status === 'assigned' || ride.status === 'arrived';
+
   return (
     <View style={{ flex: 1 }}>
       <LiveMap ref={mapRef} markers={markers} route={['requested', 'assigned', 'arrived', 'started'].includes(ride.status) ? path?.points : null} />
 
       <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 12) + 8 }]}>
-        <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
-          <Text style={s.headline}>{headline}</Text>
-          {eta && <Muted style={{ marginTop: 2 }}>{t(eta.key).replace('{n}', eta.min)}</Muted>}
+        <View style={s.handle} />
+        <ScrollView style={{ maxHeight: 440 }} showsVerticalScrollIndicator={false}>
+          <View style={s.headRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={s.headline}>{headline}</Text>
+              {ride.status === 'assigned' && <Muted style={{ marginTop: 2 }}>{t('meetPickup')}</Muted>}
+              {ride.status === 'started' && eta && <Muted style={{ marginTop: 2 }}>{t(eta.key).replace('{n}', eta.min)}</Muted>}
+            </View>
+            {eta && ride.status === 'assigned' && (
+              <View style={s.etaPill}>
+                <Text style={s.etaNum}>{eta.min}</Text>
+                <Text style={s.etaUnit}>min</Text>
+              </View>
+            )}
+          </View>
 
           {ride.status === 'requested' && (
-            <>
-              <Muted style={{ marginTop: 4 }}>{t('findingHelp')}</Muted>
-              {slow && <Button kind="plate" title={t('callOffice')} onPress={() => call(OFFICE_PHONE)} style={{ marginTop: 12 }} />}
-            </>
+            <View style={s.searching}>
+              <ActivityIndicator color={C.ink} />
+              <Muted style={{ flex: 1 }}>{t('findingHelp')}</Muted>
+            </View>
           )}
+          {ride.status === 'requested' && slow && <Button kind="plate" title={t('callOffice')} onPress={() => call(OFFICE_PHONE)} style={{ marginTop: 12 }} />}
 
-          {(ride.status === 'assigned' || ride.status === 'arrived') && (
-            <Card style={s.otpCard}>
-              <Text style={s.otp}>{ride.startOtp}</Text>
-              <Muted style={{ flex: 1 }}>{t('tripOtp')}</Muted>
-            </Card>
+          {hasDriver && (
+            <View style={s.driverCard}>
+              <View style={s.avatar}><Text style={s.avatarTxt}>{initial}</Text></View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.name}>{ride.driverName}</Text>
+                <Muted>
+                  {ride.driverRating ? `★ ${ride.driverRating}  ·  ` : ''}
+                  {[ride.vehicleLabel, ride.vehicleModel].filter(Boolean).join(' · ')}
+                </Muted>
+              </View>
+              <View style={{ alignItems: 'flex-end', gap: 6 }}>
+                <Plate>{ride.vehicleNumber}</Plate>
+              </View>
+            </View>
           )}
 
           {hasDriver && (
-            <Card style={{ marginTop: 12 }}>
-              <View style={s.row}>
-                <View style={{ flex: 1, gap: 4 }}>
-                  <Text style={s.name}>{ride.driverName}</Text>
-                  <Plate>{ride.vehicleNumber}</Plate>
-                  <Muted>
-                    {[ride.vehicleLabel, ride.vehicleModel].filter(Boolean).join(' · ')}
-                    {ride.driverRating ? `  ★ ${ride.driverRating}` : ''}
-                  </Muted>
-                </View>
-                <Button title={t('call')} onPress={() => call(ride.driverPhone)} kind="plate" style={{ minWidth: 92 }} />
+            <View style={s.actions}>
+              <Pressable onPress={() => call(ride.driverPhone)} style={s.callBtn} accessibilityLabel={t('call')}>
+                <Text style={s.callGlyph}>📞</Text>
+                <Text style={s.callTxt}>{t('call')}</Text>
+              </Pressable>
+              {canCancel && (
+                <Pressable onPress={cancel} style={[s.callBtn, { backgroundColor: '#FBEDEC' }]} accessibilityLabel={t('cancel')}>
+                  <Text style={[s.callTxt, { color: C.alert }]}>{t('cancel')}</Text>
+                </Pressable>
+              )}
+            </View>
+          )}
+
+          {showOtp && (
+            <View style={s.otpBox}>
+              <Muted style={{ marginBottom: 8, fontWeight: '600' }}>{t('tripOtp')}</Muted>
+              <View style={s.otpRow}>
+                {String(ride.startOtp || '').split('').map((d, i) => (
+                  <View key={i} style={s.otpDigit}><Text style={s.otpTxt}>{d}</Text></View>
+                ))}
               </View>
-            </Card>
+            </View>
           )}
 
           {ride.status === 'completed' && (
-            <Card style={{ marginTop: 12 }}>
+            <View style={s.doneCard}>
               <Muted>{t('totalFare')}</Muted>
               <Text style={s.bigFare}>{inr(ride.fareFinal ?? ride.fareEstimate)}</Text>
               {!ride.rating && (
@@ -160,15 +194,21 @@ export function RideScreen() {
                   </View>
                 </>
               )}
-            </Card>
+            </View>
           )}
 
           {ride.status !== 'completed' && (
-            <View style={{ marginTop: 12, gap: 4 }}>
-              <Muted>{t('pickup')}</Muted>
-              <Text style={s.addr} numberOfLines={2}>{ride.pickupAddress}</Text>
-              <Muted style={{ marginTop: 6 }}>{t('drop')}</Muted>
-              <Text style={s.addr} numberOfLines={2}>{ride.dropAddress}</Text>
+            <View style={s.routeCard}>
+              <View style={s.timeline}>
+                <View style={s.tlDot} />
+                <View style={s.tlLine} />
+                <View style={s.tlSq} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.addr} numberOfLines={2}>{ride.pickupAddress}</Text>
+                <View style={s.rDiv} />
+                <Text style={s.addr} numberOfLines={2}>{ride.dropAddress}</Text>
+              </View>
               <Text style={s.fare}>{inr(ride.fareEstimate)}</Text>
             </View>
           )}
@@ -176,12 +216,12 @@ export function RideScreen() {
 
         <View style={{ marginTop: 12, gap: 8 }}>
           {ride.status === 'completed' && !ride.rating && (
-            <Button kind="plate" title={t('submit')} onPress={rate} busy={busy} disabled={!stars} />
+            <Button kind="primary" title={t('submit')} onPress={rate} busy={busy} disabled={!stars} />
           )}
           {(ride.status === 'completed' || ride.status === 'cancelled') && (
             <Button kind={ride.rating || ride.status === 'cancelled' ? 'primary' : 'ghost'} title={ride.status === 'completed' && !ride.rating ? t('skip') : t('done')} onPress={dismissRide} />
           )}
-          {canCancel && <Button kind="danger" title={t('cancel')} onPress={cancel} />}
+          {canCancel && !hasDriver && <Button kind="danger" title={t('cancel')} onPress={cancel} />}
         </View>
       </View>
     </View>
@@ -189,15 +229,36 @@ export function RideScreen() {
 }
 
 const s = StyleSheet.create({
-  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: C.bg, borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 16, borderTopWidth: 1, borderColor: C.line },
+  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 16, paddingTop: 8, shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 10, shadowOffset: { width: 0, height: -2 }, elevation: 12 },
+  handle: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: '#D9D9D9', marginBottom: 12 },
+  headRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   headline: { fontSize: 22, fontWeight: '800', color: C.ink },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  name: { fontSize: 18, fontWeight: '700', color: C.ink },
-  otpCard: { marginTop: 12, flexDirection: 'row', alignItems: 'center', gap: 14 },
-  otp: { fontSize: 34, fontWeight: '800', letterSpacing: 8, color: C.ink },
-  addr: { fontSize: 15, color: C.ink, fontWeight: '500' },
-  fare: { fontSize: 20, fontWeight: '800', color: C.ink, marginTop: 8 },
-  bigFare: { fontSize: 36, fontWeight: '800', color: C.ink },
+  etaPill: { backgroundColor: C.ink, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 6, alignItems: 'center' },
+  etaNum: { color: '#fff', fontSize: 22, fontWeight: '800', lineHeight: 26 },
+  etaUnit: { color: '#fff', fontSize: 11, fontWeight: '600' },
+  searching: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14, backgroundColor: C.fill, borderRadius: 14, padding: 14 },
+  driverCard: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 16, paddingTop: 14, borderTopWidth: 1, borderTopColor: C.line },
+  avatar: { width: 52, height: 52, borderRadius: 26, backgroundColor: C.plate, alignItems: 'center', justifyContent: 'center' },
+  avatarTxt: { fontSize: 22, fontWeight: '800', color: C.plateInk },
+  name: { fontSize: 18, fontWeight: '800', color: C.ink },
+  actions: { flexDirection: 'row', gap: 10, marginTop: 14 },
+  callBtn: { flex: 1, minHeight: 48, borderRadius: 24, backgroundColor: C.fill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  callGlyph: { fontSize: 16 },
+  callTxt: { fontSize: 16, fontWeight: '700', color: C.ink },
+  otpBox: { marginTop: 16, backgroundColor: C.fill, borderRadius: 14, padding: 14 },
+  otpRow: { flexDirection: 'row', gap: 10 },
+  otpDigit: { width: 52, height: 60, borderRadius: 12, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
+  otpTxt: { fontSize: 30, fontWeight: '800', color: C.ink },
+  routeCard: { flexDirection: 'row', gap: 12, marginTop: 16, paddingTop: 14, borderTopWidth: 1, borderTopColor: C.line },
+  timeline: { alignItems: 'center', paddingVertical: 4 },
+  tlDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: C.green },
+  tlLine: { width: 2, flex: 1, backgroundColor: '#C8C8C8', marginVertical: 3 },
+  tlSq: { width: 10, height: 10, backgroundColor: C.ink },
+  addr: { fontSize: 15, color: C.ink, fontWeight: '600' },
+  rDiv: { height: 1, backgroundColor: '#E8E8E8', marginVertical: 10 },
+  fare: { fontSize: 20, fontWeight: '800', color: C.ink, alignSelf: 'center' },
+  doneCard: { marginTop: 14, backgroundColor: C.fill, borderRadius: 16, padding: 16 },
+  bigFare: { fontSize: 40, fontWeight: '800', color: C.ink },
   stars: { flexDirection: 'row', gap: 6, marginTop: 6 },
-  star: { fontSize: 40, color: C.line },
+  star: { fontSize: 40, color: '#D5D5D5' },
 });

@@ -8,6 +8,7 @@ import { useSession } from '../session';
 import { C, inr, stamp } from '../theme';
 import { Button, Card, Field, Muted, Plate, Seg } from '../components/ui';
 import { startTracking, stopTracking } from '../tracking';
+import { OFFICE_PHONE } from '../config';
 
 const call = (n) => Linking.openURL(`tel:${n}`);
 const navigateTo = (lat, lng) => Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`);
@@ -29,6 +30,8 @@ export function DriverHome() {
   const [online, setOnline] = useState(user.driver?.status === 'online' || user.driver?.status === 'busy');
   const [busy, setBusy] = useState(false);
   const watcher = useRef(null);
+  // The office has not approved this driver yet (or has suspended them): they cannot go online.
+  const notApproved = user.driver && user.driver.approved === false;
 
   const sendLocation = useCallback(
     (coords) => {
@@ -128,8 +131,16 @@ export function DriverHome() {
           <Text style={s.status}>{online ? t('youAreOnline') : t('youAreOffline')}</Text>
           {user.driver?.vehicleNumber ? <Plate>{user.driver.vehicleNumber}</Plate> : null}
         </View>
-        {!ride && <Button kind={online ? 'ghost' : 'plate'} title={online ? t('goOffline') : t('goOnline')} onPress={toggle} busy={busy} />}
+        {!ride && <Button kind={online ? 'ghost' : 'plate'} title={online ? t('goOffline') : t('goOnline')} onPress={toggle} busy={busy} disabled={notApproved} />}
       </View>
+
+      {notApproved && (
+        <Card style={s.pending}>
+          <Text style={s.pendingTitle}>{t('pendingApproval')}</Text>
+          <Muted>{t('pendingApprovalHelp')}</Muted>
+          <Button kind="plate" title={t('callOffice')} onPress={() => call(OFFICE_PHONE)} style={{ marginTop: 10 }} />
+        </Card>
+      )}
 
       {offer && (
         <Card style={s.offer}>
@@ -327,6 +338,8 @@ export function Earnings() {
 }
 
 const s = StyleSheet.create({
+  pending: { backgroundColor: '#FFF7E0', borderColor: '#F0D58A', gap: 4 },
+  pendingTitle: { fontSize: 17, fontWeight: '800', color: C.ink },
   statusRow: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#fff', borderRadius: 14, padding: 14, borderWidth: 1, borderColor: C.line },
   dot: { width: 14, height: 14, borderRadius: 7 },
   status: { fontSize: 17, fontWeight: '700', color: C.ink, marginBottom: 4 },

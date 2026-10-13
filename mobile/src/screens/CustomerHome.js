@@ -49,6 +49,7 @@ export function CustomerHome() {
   const [est, setEst] = useState(null);
   const [estError, setEstError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [sheetH, setSheetH] = useState(320);
 
   // Start at the customer's location.
   const goToMe = useCallback(async () => {
@@ -212,6 +213,8 @@ export function CustomerHome() {
     }
   }
 
+  const etaText = nearby.length ? t('minAway').replace('{n}', nearby[0].etaMin) : null;
+
   return (
     <View style={{ flex: 1 }}>
       <LiveMap ref={mapRef} markers={markers} route={path?.points} onMove={stage === 'home' ? onRegionDone : undefined} />
@@ -223,101 +226,124 @@ export function CustomerHome() {
         </View>
       )}
 
-      <View style={[s.top, { top: insets.top + 10 }]}>
-        <View style={s.pill}>
-          <Muted>{t('pickup')}</Muted>
-          <Text numberOfLines={1} style={s.pillText}>
-            {pickup.address || '…'}
-          </Text>
+      {stage === 'home' ? (
+        <View style={[s.pickupCard, { top: insets.top + 10 }]}>
+          <View style={s.pickupDot} />
+          <View style={{ flex: 1 }}>
+            <Text style={s.pickupLabel}>{t('pickup')}</Text>
+            <Text numberOfLines={1} style={s.pickupText}>{pickup.address || '…'}</Text>
+          </View>
         </View>
-        {stage === 'home' && (
-          <Pressable onPress={goToMe} style={s.locBtn} accessibilityLabel="My location">
-            <View style={s.locDot} />
-          </Pressable>
-        )}
-      </View>
+      ) : (
+        <Pressable onPress={back} style={[s.roundBtn, { top: insets.top + 10, left: 12 }]} accessibilityLabel={t('back')}>
+          <Text style={s.backArrow}>←</Text>
+        </Pressable>
+      )}
 
-      <View style={s.sheet}>
+      {stage === 'home' && (
+        <Pressable onPress={goToMe} style={[s.roundBtn, { right: 12, bottom: sheetH + 12 }]} accessibilityLabel="My location">
+          <View style={s.locDot} />
+        </Pressable>
+      )}
+
+      <View style={s.sheet} onLayout={(e) => setSheetH(e.nativeEvent.layout.height)}>
+        <View style={s.handle} />
         {stage === 'home' ? (
           <>
-            <TextInput value={query} onChangeText={setQuery} placeholder={t('whereTo')} placeholderTextColor="#98a2b3" style={s.search} returnKeyType="search" />
-            {searching && <ActivityIndicator style={{ marginTop: 10 }} color={C.ink} />}
+            <View style={s.searchRow}>
+              <View style={s.searchSq} />
+              <TextInput value={query} onChangeText={setQuery} placeholder={t('whereTo')} placeholderTextColor="#8A8A8A" style={s.search} returnKeyType="search" />
+              {searching && <ActivityIndicator color={C.ink} />}
+            </View>
             {results && !searching && (
-              <ScrollView style={{ maxHeight: 220 }} keyboardShouldPersistTaps="handled">
-                {results.length === 0 && <Muted style={{ paddingVertical: 10 }}>{t('noResults')}</Muted>}
+              <ScrollView style={{ maxHeight: 260, marginTop: 6 }} keyboardShouldPersistTaps="handled">
+                {results.length === 0 && <Muted style={{ paddingVertical: 12 }}>{t('noResults')}</Muted>}
                 {results.map((p, i) => (
-                  <Pressable key={i} onPress={() => chooseDrop(p)} style={s.result}>
-                    <Text style={s.resultName}>{p.name}</Text>
-                    <Text numberOfLines={1} style={s.resultAddr}>{p.address}</Text>
+                  <Pressable key={i} onPress={() => chooseDrop(p)} style={s.place}>
+                    <View style={s.placeIcon}><Text style={s.placeGlyph}>📍</Text></View>
+                    <View style={{ flex: 1 }}>
+                      <Text numberOfLines={1} style={s.placeName}>{p.name}</Text>
+                      <Text numberOfLines={1} style={s.placeAddr}>{p.address}</Text>
+                    </View>
                   </Pressable>
                 ))}
               </ScrollView>
             )}
             {!results && (
-              <View style={{ marginTop: 14 }}>
-                <Muted style={{ marginBottom: 8 }}>{t('popular')}</Muted>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-                  {POPULAR.map((p) => (
-                    <Chip key={p.name} label={p.name} onPress={() => chooseDrop(p)} />
-                  ))}
-                </View>
-              </View>
+              <ScrollView style={{ maxHeight: 250, marginTop: 6 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+                <Muted style={{ marginVertical: 6, fontWeight: '600' }}>{t('popular')}</Muted>
+                {POPULAR.map((p) => (
+                  <Pressable key={p.name} onPress={() => chooseDrop(p)} style={s.place}>
+                    <View style={s.placeIcon}><Text style={s.placeGlyph}>🕘</Text></View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={s.placeName}>{p.name}</Text>
+                      <Text style={s.placeAddr}>{km(pickup, { lat: p.lat, lng: p.lng }).toFixed(0)} km</Text>
+                    </View>
+                  </Pressable>
+                ))}
+              </ScrollView>
             )}
           </>
         ) : (
           <>
-          <ScrollView style={{ maxHeight: 380 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-            <View style={s.routeRow}>
-              <View style={{ flex: 1 }}>
-                <Muted>{t('drop')}</Muted>
-                <Text numberOfLines={2} style={s.pillText}>{drop?.address}</Text>
-              </View>
-              <Button kind="ghost" title={t('back')} onPress={back} />
-            </View>
-
-            <Seg value={tripType} onChange={setTripType} options={[{ value: 'local', label: t('local') }, { value: 'outstation', label: t('outstation') }]} />
-            {tripType === 'outstation' && (
-              <View style={s.outRow}>
-                <Chip label={t('roundTrip')} on={roundTrip} onPress={() => setRoundTrip(!roundTrip)} />
-                <View style={s.stepper}>
-                  <Muted>{t('days')}</Muted>
-                  <Pressable onPress={() => setDays(Math.max(1, days - 1))} style={s.stepBtn}><Text style={s.stepTxt}>−</Text></Pressable>
-                  <Text style={s.stepNum}>{days}</Text>
-                  <Pressable onPress={() => setDays(Math.min(15, days + 1))} style={s.stepBtn}><Text style={s.stepTxt}>+</Text></Pressable>
+            <ScrollView style={{ maxHeight: 400 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+              <View style={s.routeCard}>
+                <View style={s.timeline}>
+                  <View style={s.tlDot} />
+                  <View style={s.tlLine} />
+                  <View style={s.tlSq} />
                 </View>
-              </View>
-            )}
-
-            {estError ? <Text style={s.err}>{estError}</Text> : null}
-            {!est && !estError && <ActivityIndicator style={{ marginVertical: 16 }} color={C.ink} />}
-            {est && (
-              <View style={s.fareCard}>
                 <View style={{ flex: 1 }}>
-                  <Text style={s.fareLabel}>{t('estimatedFare')}</Text>
-                  <Muted>
-                    {est.distanceKm} km · {est.durationMin} min{est.routeSource === 'estimate' ? ' (approx.)' : ''}
-                  </Muted>
-                  <Muted style={{ marginTop: 4 }}>{t('anyVehicle')}</Muted>
+                  <Text numberOfLines={1} style={s.rAddr}>{pickup.address || t('pickup')}</Text>
+                  <View style={s.rDiv} />
+                  <Text numberOfLines={1} style={s.rAddr}>{drop?.address}</Text>
                 </View>
-                <Text style={s.vehFare}>{inr(estimatedFare)}</Text>
               </View>
-            )}
 
-            <Muted style={{ marginTop: 12, marginBottom: 6 }}>{t('when')}</Muted>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-              {[['now', 'now'], ['1h', 'in1h'], ['3h', 'in3h'], ['tomorrow', 'tomorrow']].map(([k, label]) => (
-                <Chip key={k} label={t(label)} on={when === k} onPress={() => setWhen(k)} />
-              ))}
-            </View>
+              <Seg value={tripType} onChange={setTripType} options={[{ value: 'local', label: t('local') }, { value: 'outstation', label: t('outstation') }]} />
+              {tripType === 'outstation' && (
+                <View style={s.outRow}>
+                  <Chip label={t('roundTrip')} on={roundTrip} onPress={() => setRoundTrip(!roundTrip)} />
+                  <View style={s.stepper}>
+                    <Muted>{t('days')}</Muted>
+                    <Pressable onPress={() => setDays(Math.max(1, days - 1))} style={s.stepBtn}><Text style={s.stepTxt}>−</Text></Pressable>
+                    <Text style={s.stepNum}>{days}</Text>
+                    <Pressable onPress={() => setDays(Math.min(15, days + 1))} style={s.stepBtn}><Text style={s.stepTxt}>+</Text></Pressable>
+                  </View>
+                </View>
+              )}
 
-            <Muted style={{ marginTop: 4, marginBottom: 6 }}>{t('payment')}</Muted>
-            <Seg value={pay} onChange={setPay} options={[{ value: 'cash', label: t('cash') }, { value: 'upi', label: t('upi') }]} />
-            <Muted style={{ marginTop: 6, marginBottom: 12 }}>{t('payDriver')}</Muted>
+              {estError ? <Text style={s.err}>{estError}</Text> : null}
+              {!est && !estError && <ActivityIndicator style={{ marginVertical: 18 }} color={C.ink} />}
+              {est && (
+                <>
+                  <View style={s.rideOpt}>
+                    <Text style={s.car}>🚕</Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={s.optTitle}>{t('cabLabel')}</Text>
+                      <Text style={s.optSub}>
+                        {[etaText, `${est.distanceKm} km`, `${est.durationMin} min`].filter(Boolean).join(' · ')}
+                        {est.routeSource === 'estimate' ? ' (approx.)' : ''}
+                      </Text>
+                    </View>
+                    <Text style={s.optFare}>{inr(estimatedFare)}</Text>
+                  </View>
+                  <Muted style={{ marginTop: 8 }}>{t('anyVehicle')}</Muted>
+                </>
+              )}
 
-          </ScrollView>
-          <View style={{ marginTop: 12 }}>
-            <Button kind="plate" title={estimatedFare != null ? `${t('book')} · ${inr(estimatedFare)}` : t('book')} onPress={book} busy={busy} disabled={estimatedFare == null} />
-          </View>
+              <Muted style={s.secLabel}>{t('when')}</Muted>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                {[['now', 'now'], ['1h', 'in1h'], ['3h', 'in3h'], ['tomorrow', 'tomorrow']].map(([k, label]) => (
+                  <Chip key={k} label={t(label)} on={when === k} onPress={() => setWhen(k)} />
+                ))}
+              </ScrollView>
+
+              <Muted style={s.secLabel}>{t('payment')}</Muted>
+              <Seg value={pay} onChange={setPay} options={[{ value: 'cash', label: t('cash') }, { value: 'upi', label: t('upi') }]} />
+              <Muted style={{ marginTop: 8, marginBottom: 10 }}>{t('payDriver')}</Muted>
+            </ScrollView>
+            <Button kind="primary" title={estimatedFare != null ? `${t('confirmRide')} · ${inr(estimatedFare)}` : t('confirmRide')} onPress={book} busy={busy} disabled={estimatedFare == null} style={{ marginTop: 10 }} />
           </>
         )}
       </View>
@@ -325,28 +351,46 @@ export function CustomerHome() {
   );
 }
 
+const SHADOW = { shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 6 };
+
 const s = StyleSheet.create({
   pinWrap: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
-  pin: { width: 22, height: 22, borderRadius: 11, backgroundColor: C.plate, borderWidth: 3, borderColor: C.ink, marginBottom: 40 },
-  pinStem: { position: 'absolute', width: 3, height: 22, backgroundColor: C.ink, marginTop: 0 },
-  top: { position: 'absolute', left: 12, right: 12, flexDirection: 'row', gap: 8 },
-  pill: { flex: 1, backgroundColor: '#fff', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 8, borderWidth: 1, borderColor: C.line },
-  pillText: { fontSize: 15, fontWeight: '600', color: C.ink },
-  locBtn: { width: 52, borderRadius: 12, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: C.line },
-  locDot: { width: 18, height: 18, borderRadius: 9, borderWidth: 4, borderColor: C.focus },
-  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: C.bg, borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 16, paddingBottom: 20, borderTopWidth: 1, borderColor: C.line },
-  search: { minHeight: 52, borderRadius: 12, backgroundColor: '#fff', borderWidth: 1, borderColor: C.line, paddingHorizontal: 14, fontSize: 17, color: C.ink },
-  result: { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: C.line },
-  resultName: { fontSize: 16, fontWeight: '600', color: C.ink },
-  resultAddr: { fontSize: 13, color: C.muted },
-  routeRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 10 },
+  pin: { width: 24, height: 24, borderRadius: 12, backgroundColor: C.ink, borderWidth: 4, borderColor: '#fff', marginBottom: 44, ...SHADOW },
+  pinStem: { position: 'absolute', width: 3, height: 24, backgroundColor: C.ink, marginTop: 0 },
+  pickupCard: { position: 'absolute', left: 12, right: 12, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#fff', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, ...SHADOW },
+  pickupDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: C.green },
+  pickupLabel: { fontSize: 12, color: C.muted, fontWeight: '600' },
+  pickupText: { fontSize: 15, fontWeight: '700', color: C.ink },
+  roundBtn: { position: 'absolute', width: 48, height: 48, borderRadius: 24, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', ...SHADOW },
+  backArrow: { fontSize: 24, color: C.ink, marginTop: -2 },
+  locDot: { width: 20, height: 20, borderRadius: 10, borderWidth: 5, borderColor: C.focus },
+  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 20, ...SHADOW },
+  handle: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: '#D9D9D9', marginBottom: 12 },
+  searchRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: C.fill, borderRadius: 14, paddingHorizontal: 14, minHeight: 56, gap: 12 },
+  searchSq: { width: 12, height: 12, backgroundColor: C.ink },
+  search: { flex: 1, fontSize: 18, fontWeight: '600', color: C.ink, paddingVertical: 10 },
+  place: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 10 },
+  placeIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: C.fill, alignItems: 'center', justifyContent: 'center' },
+  placeGlyph: { fontSize: 16 },
+  placeName: { fontSize: 16, fontWeight: '700', color: C.ink },
+  placeAddr: { fontSize: 13, color: C.muted, marginTop: 1 },
+  routeCard: { flexDirection: 'row', gap: 12, backgroundColor: C.fill, borderRadius: 14, padding: 14, marginBottom: 12 },
+  timeline: { alignItems: 'center', paddingVertical: 4 },
+  tlDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: C.green },
+  tlLine: { width: 2, flex: 1, backgroundColor: '#C8C8C8', marginVertical: 3 },
+  tlSq: { width: 10, height: 10, backgroundColor: C.ink },
+  rAddr: { fontSize: 15, fontWeight: '600', color: C.ink },
+  rDiv: { height: 1, backgroundColor: '#DCDCDC', marginVertical: 10 },
   outRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 },
   stepper: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
-  stepBtn: { width: 36, height: 36, borderRadius: 18, borderWidth: 1, borderColor: C.line, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
+  stepBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: C.fill, alignItems: 'center', justifyContent: 'center' },
   stepTxt: { fontSize: 20, color: C.ink },
   stepNum: { fontSize: 18, fontWeight: '700', minWidth: 22, textAlign: 'center' },
   err: { color: C.alert, marginVertical: 10 },
-  fareCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 12, padding: 14, marginVertical: 8, borderWidth: 1.5, borderColor: C.line },
-  fareLabel: { fontSize: 16, fontWeight: '700', color: C.ink, marginBottom: 2 },
-  vehFare: { fontSize: 22, fontWeight: '800', color: C.ink },
+  rideOpt: { flexDirection: 'row', alignItems: 'center', gap: 14, borderRadius: 14, borderWidth: 2, borderColor: C.ink, padding: 14, marginTop: 14 },
+  car: { fontSize: 34 },
+  optTitle: { fontSize: 18, fontWeight: '800', color: C.ink },
+  optSub: { fontSize: 13, color: C.muted, marginTop: 2 },
+  optFare: { fontSize: 22, fontWeight: '800', color: C.ink },
+  secLabel: { marginTop: 14, marginBottom: 8, fontWeight: '600' },
 });
