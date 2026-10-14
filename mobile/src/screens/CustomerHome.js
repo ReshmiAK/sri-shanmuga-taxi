@@ -29,7 +29,7 @@ function scheduledAt(when) {
 }
 
 export function CustomerHome() {
-  const { t, setRide } = useSession();
+  const { t, setRide, repeatDrop, setRepeatDrop } = useSession();
   const insets = useSafeAreaInsets();
   const { height: screenH } = useWindowDimensions();
   const mapRef = useRef(null);
@@ -137,6 +137,15 @@ export function CustomerHome() {
     setStage('options');
     setTimeout(() => mapRef.current?.fit([{ lat: pickup.lat, lng: pickup.lng }, { lat: d.lat, lng: d.lng }], { top: 120, bottom: 460 }), 300);
   }
+
+  // A past trip's "Book again": go straight to the options for that destination.
+  useEffect(() => {
+    if (!repeatDrop) return;
+    const place = repeatDrop;
+    setRepeatDrop(null);
+    chooseDrop({ lat: place.lat, lng: place.lng, address: place.address, name: place.address });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repeatDrop]);
 
   function back() {
     setStage('home');

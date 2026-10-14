@@ -21,6 +21,7 @@ export function SessionProvider({ children }) {
   const [ride, setRide] = useState(null); // the ride being shown (live, or just finished)
   const [offer, setOffer] = useState(null); // driver only
   const [driverPos, setDriverPos] = useState(null); // customer only
+  const [repeatDrop, setRepeatDrop] = useState(null); // customer: a past trip's drop to book again
   const socketRef = useRef(null);
   const roleRef = useRef(null);
   roleRef.current = user?.role;
@@ -153,7 +154,7 @@ export function SessionProvider({ children }) {
 
   const value = useMemo(
     () => ({
-      booting, user, setUser, lang, setLang, t, ride, setRide, offer, setOffer, driverPos,
+      booting, user, setUser, lang, setLang, t, ride, setRide, offer, setOffer, driverPos, repeatDrop, setRepeatDrop,
       socket: socketRef, login, logout, refreshRide,
       dismissRide: () => {
         if (ride) SecureStore.setItemAsync('dismissedRide', String(ride.id)).catch(() => {});
@@ -161,7 +162,7 @@ export function SessionProvider({ children }) {
         setDriverPos(null);
       },
     }),
-    [booting, user, lang, setLang, t, ride, offer, driverPos, login, logout, refreshRide]
+    [booting, user, lang, setLang, t, ride, offer, driverPos, repeatDrop, login, logout, refreshRide]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

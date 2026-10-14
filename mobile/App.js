@@ -24,7 +24,7 @@ function Shell() {
   let body;
   if (tab === 'drive') body = <DriverHome />;
   else if (tab === 'earn') body = <Earnings />;
-  else if (tab === 'trips') body = <Trips />;
+  else if (tab === 'trips') body = <Trips onRepeat={() => setTab('book')} />;
   else if (tab === 'account') body = <Account />;
   else body = ride ? <RideScreen /> : <CustomerHome />;
 

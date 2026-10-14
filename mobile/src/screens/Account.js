@@ -14,8 +14,8 @@ const TONE = {
 };
 
 // Customer trip history.
-export function Trips() {
-  const { t } = useSession();
+export function Trips({ onRepeat }) {
+  const { t, ride, setRepeatDrop } = useSession();
   const insets = useSafeAreaInsets();
   const [trips, setTrips] = useState(null);
   const [err, setErr] = useState('');
@@ -61,6 +61,15 @@ export function Trips() {
               </View>
               <Text style={s.fare}>{inr(r.status === 'completed' ? r.fareFinal : r.fareEstimate)}</Text>
             </View>
+            {r.dropLat != null && !ride && !['requested', 'assigned', 'arrived', 'started'].includes(r.status) && (
+              <Button
+                title={t('bookAgain')}
+                onPress={() => {
+                  setRepeatDrop({ lat: r.dropLat, lng: r.dropLng, address: r.dropAddress });
+                  onRepeat?.();
+                }}
+              />
+            )}
           </View>
         );
       })}
