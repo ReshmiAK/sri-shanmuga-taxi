@@ -41,6 +41,7 @@ export function CustomerHome() {
   const [results, setResults] = useState(null);
   const [searching, setSearching] = useState(false);
   const [drop, setDrop] = useState(null);
+  const [places, setPlaces] = useState([]); // saved places: { label, address, lat, lng }
 
   const [tripType, setTripType] = useState('local');
   const [roundTrip, setRoundTrip] = useState(false);
@@ -64,6 +65,40 @@ export function CustomerHome() {
   useEffect(() => {
     goToMe();
   }, [goToMe]);
+
+  // The customer's saved places (Home, Work, ...).
+  useEffect(() => {
+    api.get('/me/places').then(setPlaces).catch(() => {});
+  }, []);
+
+  async function savePlace(label) {
+    if (!drop) return;
+    try {
+      const saved = await api.put(`/me/places/${encodeURIComponent(label)}`, { address: drop.address, lat: drop.lat, lng: drop.lng });
+      setPlaces((cur) => [...cur.filter((p) => p.label !== label), saved]);
+      Alert.alert('', `${label}: ${t('placeSaved')}`);
+    } catch (e) {
+      Alert.alert('', e.message);
+    }
+  }
+
+  function removePlace(label) {
+    Alert.alert(label, t('removePlaceAsk'), [
+      { text: t('no'), style: 'cancel' },
+      {
+        text: t('remove'),
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await api.del(`/me/places/${encodeURIComponent(label)}`);
+            setPlaces((cur) => cur.filter((p) => p.label !== label));
+          } catch (e) {
+            Alert.alert('', e.message);
+          }
+        },
+      },
+    ]);
+  }
 
   // Cars of online drivers around the pickup point, refreshed every few seconds.
   const [nearby, setNearby] = useState([]);
@@ -149,6 +184,8 @@ export function CustomerHome() {
 
   function back() {
     setStage('home');
+    // Return the map to the pickup point: the pin in the middle of the map is the pickup.
+    setTimeout(() => mapRef.current?.flyTo(pickupRef.current.lat, pickupRef.current.lng, 15), 100);
     setDrop(null);
     setEst(null);
     setEstError('');
@@ -281,6 +318,35 @@ export function CustomerHome() {
             )}
             {!results && (
               <ScrollView style={{ maxHeight: 250, marginTop: 6 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+                <Muted style={{ marginVertical: 6, fontWeight: '600' }}>{t('savedPlaces')}</Muted>
+                {['Home', 'Work'].map((label) => {
+                  const p = places.find((x) => x.label === label);
+                  return (
+                    <Pressable
+                      key={label}
+                      onPress={() => (p ? chooseDrop({ lat: p.lat, lng: p.lng, address: p.address, name: label }) : Alert.alert(label, t('notSaved')))}
+                      onLongPress={() => p && removePlace(label)}
+                      style={s.place}
+                    >
+                      <View style={s.placeIcon}><Text style={s.placeGlyph}>{label === 'Home' ? '🏠' : '💼'}</Text></View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={s.placeName}>{label === 'Home' ? t('home') : t('work')}</Text>
+                        <Text numberOfLines={1} style={s.placeAddr}>{p ? p.address : t('notSaved')}</Text>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+                {places
+                  .filter((p) => p.label !== 'Home' && p.label !== 'Work')
+                  .map((p) => (
+                    <Pressable key={p.label} onPress={() => chooseDrop({ lat: p.lat, lng: p.lng, address: p.address, name: p.label })} onLongPress={() => removePlace(p.label)} style={s.place}>
+                      <View style={s.placeIcon}><Text style={s.placeGlyph}>⭐</Text></View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={s.placeName}>{p.label}</Text>
+                        <Text numberOfLines={1} style={s.placeAddr}>{p.address}</Text>
+                      </View>
+                    </Pressable>
+                  ))}
                 <Muted style={{ marginVertical: 6, fontWeight: '600' }}>{t('popular')}</Muted>
                 {POPULAR.map((p) => (
                   <Pressable key={p.name} onPress={() => chooseDrop(p)} style={s.place}>
@@ -308,6 +374,14 @@ export function CustomerHome() {
                   <View style={s.rDiv} />
                   <Text numberOfLines={1} style={s.rAddr}>{drop?.address}</Text>
                 </View>
+              </View>
+
+              <View style={s.saveRow}>
+                <Muted style={{ marginRight: 8 }}>{t('saveAs')}</Muted>
+                {['Home', 'Work'].map((label) => {
+                  const on = places.some((p) => p.label === label && Math.abs(p.lat - drop.lat) < 1e-5 && Math.abs(p.lng - drop.lng) < 1e-5);
+                  return <Chip key={label} label={(on ? '✓ ' : '') + (label === 'Home' ? t('home') : t('work'))} on={on} onPress={() => savePlace(label)} />;
+                })}
               </View>
 
               <Seg value={tripType} onChange={setTripType} options={[{ value: 'local', label: t('local') }, { value: 'outstation', label: t('outstation') }]} />
@@ -384,6 +458,7 @@ const s = StyleSheet.create({
   placeGlyph: { fontSize: 16 },
   placeName: { fontSize: 16, fontWeight: '700', color: C.ink },
   placeAddr: { fontSize: 13, color: C.muted, marginTop: 1 },
+  saveRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', marginBottom: 6 },
   routeCard: { flexDirection: 'row', gap: 12, backgroundColor: C.fill, borderRadius: 14, padding: 14, marginBottom: 12 },
   timeline: { alignItems: 'center', paddingVertical: 4 },
   tlDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: C.green },

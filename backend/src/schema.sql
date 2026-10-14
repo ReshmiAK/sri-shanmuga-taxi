@@ -199,3 +199,15 @@ WHERE x.driver_id = d.user_id AND x.kind IN ('rc','insurance') AND d.vehicle_id 
 -- trip's status, vehicle and live position are visible through it, and the customer can switch it off.
 ALTER TABLE rides ADD COLUMN IF NOT EXISTS share_token TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS rides_share_token_idx ON rides (share_token) WHERE share_token IS NOT NULL;
+
+-- A customer's saved places (Home, Work, or any short label). One row per label per customer.
+CREATE TABLE IF NOT EXISTS saved_places (
+  id         SERIAL PRIMARY KEY,
+  user_id    INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  label      TEXT NOT NULL,
+  address    TEXT NOT NULL,
+  lat        DOUBLE PRECISION NOT NULL,
+  lng        DOUBLE PRECISION NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (user_id, label)
+);

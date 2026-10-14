@@ -561,6 +561,43 @@ test('a customer can share a live trip link that shows no private details and ca
   assert.equal((await api('GET', `/api/track/${second.token}`)).status, 404, 'link expires after the linger window');
 });
 
+test('a customer keeps saved places such as Home and Work, privately', async () => {
+  const anu = await loginWithOtp('9000000101', 'Anu');
+  const ben = await loginWithOtp('9000000102', 'Ben');
+  const admin = await ok('POST', '/api/auth/admin-login', { phone: '9000000001', password: 'admin-pass-1' });
+
+  assert.deepEqual(await ok('GET', '/api/me/places', null, anu.token), []);
+  assert.equal((await api('GET', '/api/me/places')).status, 401);
+  assert.equal((await api('GET', '/api/me/places', null, admin.token)).status, 403);
+
+  const home = { address: '12 Main Road, Dharmapuri', lat: 12.13, lng: 78.16 };
+  const saved = await ok('PUT', '/api/me/places/Home', home, anu.token);
+  assert.deepEqual(saved, { label: 'Home', ...home });
+  await ok('PUT', '/api/me/places/Work', { address: 'Collector Office', lat: 12.15, lng: 78.17 }, anu.token);
+
+  // Setting a label again replaces it, it does not add a second one
+  await ok('PUT', '/api/me/places/Home', { address: 'New Home Street', lat: 12.131, lng: 78.161 }, anu.token);
+  const list = await ok('GET', '/api/me/places', null, anu.token);
+  assert.deepEqual(list.map((p) => p.label), ['Home', 'Work']);
+  assert.equal(list[0].address, 'New Home Street');
+
+  // Private to the customer
+  assert.deepEqual(await ok('GET', '/api/me/places', null, ben.token), []);
+  await ok('DELETE', '/api/me/places/Home', null, ben.token); // nothing of Ben's to delete, and Anu's is untouched
+  assert.equal((await ok('GET', '/api/me/places', null, anu.token)).length, 2);
+
+  // Validation and the limit
+  assert.equal((await api('PUT', '/api/me/places/Home', { address: '', lat: 12, lng: 78 }, anu.token)).status, 400);
+  assert.equal((await api('PUT', '/api/me/places/Home', { address: 'x', lat: 999, lng: 78 }, anu.token)).status, 400);
+  for (let i = 1; i <= 6; i++) await ok('PUT', `/api/me/places/Spot${i}`, { address: `Spot ${i}`, lat: 12 + i / 100, lng: 78 }, anu.token);
+  const over = await api('PUT', '/api/me/places/OneTooMany', { address: 'x', lat: 12, lng: 78 }, anu.token);
+  assert.equal(over.status, 409);
+  await ok('PUT', '/api/me/places/Spot1', { address: 'Spot 1 moved', lat: 12.5, lng: 78 }, anu.token); // replacing still works at the limit
+
+  await ok('DELETE', '/api/me/places/Work', null, anu.token);
+  assert.ok(!(await ok('GET', '/api/me/places', null, anu.token)).some((p) => p.label === 'Work'));
+});
+
 test('trip OTP locks after wrong tries, extra charges are capped, a driver is never offered two rides at once', async () => {
   const admin = await ok('POST', '/api/auth/admin-login', { phone: '9000000001', password: 'admin-pass-1' });
   const kumar = await addApprovedDriver(admin, { phone: '9000000041', name: 'Kumar', vehicleType: 'sedan', vehicleNumber: 'TN 29 GH 4321' });

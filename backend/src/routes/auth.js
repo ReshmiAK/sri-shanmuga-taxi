@@ -70,6 +70,49 @@ router.patch('/me', requireAuth(), async (req, res) => {
   res.json(await profile(rows[0]));
 });
 
+/* ------------------------------------------------------------ saved places */
+
+const MAX_PLACES = 8;
+const placeLabel = z.string().trim().min(1).max(20);
+const placeBody = z.object({
+  address: z.string().trim().min(1).max(300),
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+});
+
+router.get('/me/places', requireAuth('customer'), async (req, res) => {
+  const { rows } = await db.query(
+    `SELECT label, address, lat, lng FROM saved_places WHERE user_id = $1
+     ORDER BY (label = 'Home') DESC, (label = 'Work') DESC, updated_at DESC`,
+    [req.user.id]
+  );
+  res.json(rows);
+});
+
+// Creates the place or replaces the one with this label (so "Home" can simply be set again).
+router.put('/me/places/:label', requireAuth('customer'), async (req, res) => {
+  const label = placeLabel.parse(decodeURIComponent(req.params.label));
+  const b = placeBody.parse(req.body);
+  const existing = await db.query('SELECT 1 FROM saved_places WHERE user_id = $1 AND label = $2', [req.user.id, label]);
+  if (!existing.rowCount) {
+    const n = await db.query('SELECT COUNT(*)::int AS n FROM saved_places WHERE user_id = $1', [req.user.id]);
+    if (n.rows[0].n >= MAX_PLACES) throw new HttpError(409, `You can save up to ${MAX_PLACES} places. Remove one first.`);
+  }
+  const { rows } = await db.query(
+    `INSERT INTO saved_places (user_id, label, address, lat, lng) VALUES ($1,$2,$3,$4,$5)
+     ON CONFLICT (user_id, label) DO UPDATE SET address = $3, lat = $4, lng = $5, updated_at = now()
+     RETURNING label, address, lat, lng`,
+    [req.user.id, label, b.address, b.lat, b.lng]
+  );
+  res.json(rows[0]);
+});
+
+router.delete('/me/places/:label', requireAuth('customer'), async (req, res) => {
+  const label = placeLabel.parse(decodeURIComponent(req.params.label));
+  await db.query('DELETE FROM saved_places WHERE user_id = $1 AND label = $2', [req.user.id, label]);
+  res.json({ ok: true });
+});
+
 router.post('/me/push-token', requireAuth(), async (req, res) => {
   const { token } = z.object({ token: z.string().min(20).max(4096) }).parse(req.body);
   await push.saveToken(req.user.id, token);
