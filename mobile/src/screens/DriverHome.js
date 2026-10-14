@@ -126,9 +126,11 @@ export function DriverHome() {
   return (
     <ScrollView style={{ flex: 1, backgroundColor: C.bg }} contentContainerStyle={{ padding: 16, paddingTop: insets.top + 16, gap: 14 }} keyboardShouldPersistTaps="handled">
       <View style={s.statusRow}>
-        <View style={[s.dot, { backgroundColor: online ? C.green : C.muted }]} />
+        <View style={[s.dot, { backgroundColor: ride && ride.status !== 'completed' && ride.status !== 'cancelled' ? C.orange : online ? C.green : C.muted }]} />
         <View style={{ flex: 1 }}>
-          <Text style={s.status}>{online ? t('youAreOnline') : t('youAreOffline')}</Text>
+          <Text style={s.status}>
+            {ride && ride.status !== 'completed' && ride.status !== 'cancelled' ? t('onRide') : online ? t('youAreOnline') : t('youAreOffline')}
+          </Text>
           {user.driver?.vehicleNumber ? <Plate>{user.driver.vehicleNumber}</Plate> : null}
         </View>
         {!ride && <Button kind={online ? 'ghost' : 'plate'} title={online ? t('goOffline') : t('goOnline')} onPress={toggle} busy={busy} disabled={notApproved} />}
