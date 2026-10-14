@@ -14,7 +14,9 @@ const SELECT = `
   SELECT r.*, u.name AS driver_name, u.phone AS driver_phone,
          dr.vehicle_number, dr.vehicle_model, dr.lat AS driver_lat, dr.lng AS driver_lng,
          fr.label AS vehicle_label,
-         CASE WHEN dr.rating_count > 0 THEN ROUND(dr.rating_sum::numeric / dr.rating_count, 1) END AS driver_rating
+         CASE WHEN dr.rating_count > 0 THEN ROUND(dr.rating_sum::numeric / dr.rating_count, 1) END AS driver_rating,
+         COALESCE(dr.rating_count, 0) AS driver_rating_count,
+         (SELECT COUNT(*)::int FROM rides x WHERE x.driver_id = r.driver_id AND x.status = 'completed') AS driver_trips
   FROM rides r
   LEFT JOIN users u ON u.id = r.driver_id
   LEFT JOIN drivers dr ON dr.user_id = r.driver_id

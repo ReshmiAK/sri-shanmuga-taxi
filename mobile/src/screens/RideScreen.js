@@ -163,10 +163,25 @@ export function RideScreen() {
               <View style={s.avatar}><Text style={s.avatarTxt}>{initial}</Text></View>
               <View style={{ flex: 1 }}>
                 <Text style={s.name}>{ride.driverName}</Text>
-                <Muted>
-                  {ride.driverRating ? `★ ${ride.driverRating}  ·  ` : ''}
-                  {[ride.vehicleLabel, ride.vehicleModel].filter(Boolean).join(' · ')}
-                </Muted>
+                <View style={s.ratingRow}>
+                  {ride.driverRating ? (
+                    <View style={s.ratingChip}>
+                      <Text style={s.ratingStar}>★</Text>
+                      <Text style={s.ratingNum}>{Number(ride.driverRating).toFixed(1)}</Text>
+                    </View>
+                  ) : (
+                    <View style={[s.ratingChip, { backgroundColor: C.fill }]}>
+                      <Text style={s.ratingNew}>{t('newDriver')}</Text>
+                    </View>
+                  )}
+                  <Muted>
+                    {[
+                      ride.driverRatingCount > 0 ? (ride.driverRatingCount === 1 ? t('oneRating') : t('ratingsCount').replace('{n}', ride.driverRatingCount)) : null,
+                      ride.driverTrips > 0 ? (ride.driverTrips === 1 ? t('oneTrip') : t('tripsCount').replace('{n}', ride.driverTrips)) : null,
+                    ].filter(Boolean).join(' · ')}
+                  </Muted>
+                </View>
+                <Muted>{[ride.vehicleLabel, ride.vehicleModel].filter(Boolean).join(' · ')}</Muted>
               </View>
               <View style={{ alignItems: 'flex-end', gap: 6 }}>
                 <Plate>{ride.vehicleNumber}</Plate>
@@ -279,6 +294,11 @@ const s = StyleSheet.create({
   avatar: { width: 52, height: 52, borderRadius: 26, backgroundColor: C.plate, alignItems: 'center', justifyContent: 'center' },
   avatarTxt: { fontSize: 22, fontWeight: '800', color: C.plateInk },
   name: { fontSize: 18, fontWeight: '800', color: C.ink },
+  ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2, marginBottom: 2 },
+  ratingChip: { flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: '#FFF3C4', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2 },
+  ratingStar: { fontSize: 13, color: '#B7860B' },
+  ratingNum: { fontSize: 14, fontWeight: '800', color: C.ink },
+  ratingNew: { fontSize: 12, fontWeight: '700', color: C.ink2 },
   actions: { flexDirection: 'row', gap: 10, marginTop: 14 },
   callBtn: { flex: 1, minHeight: 48, borderRadius: 24, backgroundColor: C.fill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   callGlyph: { fontSize: 16 },

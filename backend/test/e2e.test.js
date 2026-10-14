@@ -179,6 +179,9 @@ test('full ride: book, offer, accept, arrive, start, complete, rate', async () =
   const accepted = await ok('POST', `/api/driver/rides/${ride.id}/accept`, null, driver.token);
   assert.equal(accepted.status, 'assigned');
   assert.equal(accepted.driverName, 'Murugan');
+  assert.equal(accepted.driverRating, null, 'a new driver has no rating yet');
+  assert.equal(accepted.driverRatingCount, 0);
+  assert.equal(accepted.driverTrips, 0, 'completed trips so far');
 
   // Live location reaches the customer while the ride is assigned
   const locP = waitFor(cSock, 'ride:driver_location');
