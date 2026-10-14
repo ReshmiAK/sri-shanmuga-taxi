@@ -71,19 +71,22 @@ export function CustomerHome() {
     api.get('/me/places').then(setPlaces).catch(() => {});
   }, []);
 
+  // Home and Work are stored under English names; show them in the customer's language.
+  const placeName = (label) => (label === 'Home' ? t('home') : label === 'Work' ? t('work') : label);
+
   async function savePlace(label) {
     if (!drop) return;
     try {
       const saved = await api.put(`/me/places/${encodeURIComponent(label)}`, { address: drop.address, lat: drop.lat, lng: drop.lng });
       setPlaces((cur) => [...cur.filter((p) => p.label !== label), saved]);
-      Alert.alert('', `${label}: ${t('placeSaved')}`);
+      Alert.alert('', `${placeName(label)}: ${t('placeSaved')}`);
     } catch (e) {
       Alert.alert('', e.message);
     }
   }
 
   function removePlace(label) {
-    Alert.alert(label, t('removePlaceAsk'), [
+    Alert.alert(placeName(label), t('removePlaceAsk'), [
       { text: t('no'), style: 'cancel' },
       {
         text: t('remove'),
@@ -324,13 +327,13 @@ export function CustomerHome() {
                   return (
                     <Pressable
                       key={label}
-                      onPress={() => (p ? chooseDrop({ lat: p.lat, lng: p.lng, address: p.address, name: label }) : Alert.alert(label, t('notSaved')))}
+                      onPress={() => (p ? chooseDrop({ lat: p.lat, lng: p.lng, address: p.address, name: label }) : Alert.alert(placeName(label), t('notSaved')))}
                       onLongPress={() => p && removePlace(label)}
                       style={s.place}
                     >
                       <View style={s.placeIcon}><Text style={s.placeGlyph}>{label === 'Home' ? '🏠' : '💼'}</Text></View>
                       <View style={{ flex: 1 }}>
-                        <Text style={s.placeName}>{label === 'Home' ? t('home') : t('work')}</Text>
+                        <Text style={s.placeName}>{placeName(label)}</Text>
                         <Text numberOfLines={1} style={s.placeAddr}>{p ? p.address : t('notSaved')}</Text>
                       </View>
                     </Pressable>
@@ -380,7 +383,7 @@ export function CustomerHome() {
                 <Muted style={{ marginRight: 8 }}>{t('saveAs')}</Muted>
                 {['Home', 'Work'].map((label) => {
                   const on = places.some((p) => p.label === label && Math.abs(p.lat - drop.lat) < 1e-5 && Math.abs(p.lng - drop.lng) < 1e-5);
-                  return <Chip key={label} label={(on ? '✓ ' : '') + (label === 'Home' ? t('home') : t('work'))} on={on} onPress={() => savePlace(label)} />;
+                  return <Chip key={label} label={(on ? '✓ ' : '') + placeName(label)} on={on} onPress={() => savePlace(label)} />;
                 })}
               </View>
 
