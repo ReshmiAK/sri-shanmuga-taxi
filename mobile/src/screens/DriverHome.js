@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Linking, ScrollView, StyleSheet, Text, Vibration, View } from 'react-native';
+import { Alert, Linking, Modal, ScrollView, StyleSheet, Text, Vibration, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
@@ -142,27 +142,86 @@ export function DriverHome() {
         </Card>
       )}
 
-      {offer && (
-        <Card style={s.offer}>
-          <View style={s.row}>
-            <Text style={s.offerTitle}>{t('newRide')}</Text>
-            <Text style={s.timer}>{secondsLeft}s</Text>
-          </View>
-          <Text style={s.fareBig}>{inr(offer.ride.fareEstimate)}</Text>
-          <Muted>
-            {offer.pickupDistanceKm} {t('kmAway')} · {offer.ride.distanceKm} km
-          </Muted>
-          <Text style={s.addr}>{offer.ride.pickupAddress}</Text>
-          <Text style={[s.addr, { color: C.muted }]}>→ {offer.ride.dropAddress}</Text>
-          <View style={[s.row, { marginTop: 12 }]}>
-            <Button style={{ flex: 1 }} kind="ghost" title={t('reject')} onPress={() => respond('reject')} />
-            <Button style={{ flex: 2 }} kind="plate" title={t('accept')} onPress={() => respond('accept')} />
-          </View>
-        </Card>
-      )}
+      {offer && <OfferPopup offer={offer} secondsLeft={secondsLeft} onAccept={() => respond('accept')} onReject={() => respond('reject')} />}
 
       {ride && <ActiveRide ride={ride} onDone={dismissRide} onGiveBack={() => setRide(null)} />}
     </ScrollView>
+  );
+}
+
+/* ---------------------------------------------------------- Ride offer popup */
+
+// Shown over everything while a ride is being offered, so it cannot be missed: the fare in big type,
+// how far the pickup is, the route, and a bar that drains as the time to answer runs out.
+function OfferPopup({ offer, secondsLeft, onAccept, onReject }) {
+  const { t } = useSession();
+  const insets = useSafeAreaInsets();
+  const r = offer.ride;
+  const total = Math.max(1, offer.expiresInSec || 20);
+  const frac = Math.max(0, Math.min(1, secondsLeft / total));
+  const urgent = secondsLeft <= 5;
+  const tags = [
+    r.tripType === 'outstation' ? t('outstation') : t('local'),
+    r.roundTrip ? t('roundTrip') : null,
+    r.tripType === 'outstation' && r.days > 1 ? `${r.days} ${t('days')}` : null,
+    r.paymentMethod === 'upi' ? t('upi') : t('cash'),
+  ].filter(Boolean);
+
+  return (
+    <Modal visible transparent animationType="slide" statusBarTranslucent onRequestClose={onReject}>
+      <View style={s.popBackdrop}>
+        <View style={[s.popCard, { paddingBottom: Math.max(insets.bottom, 12) + 14 }]}>
+          <View style={s.popBarTrack}>
+            <View style={[s.popBar, { width: `${frac * 100}%`, backgroundColor: urgent ? C.alert : C.green }]} />
+          </View>
+          <View style={s.popHead}>
+            <Text style={s.popTitle}>{t('newRide')}</Text>
+            <View style={[s.popTimer, urgent && { backgroundColor: C.alert }]}>
+              <Text style={s.popTimerTxt}>{secondsLeft}s</Text>
+            </View>
+          </View>
+
+          <Text style={s.popFare}>{inr(r.fareEstimate)}</Text>
+          <View style={s.popStats}>
+            <View style={s.popStat}>
+              <Text style={s.popStatNum}>{offer.pickupDistanceKm}</Text>
+              <Text style={s.popStatLbl}>{t('kmAway')}</Text>
+            </View>
+            <View style={s.popStatDiv} />
+            <View style={s.popStat}>
+              <Text style={s.popStatNum}>{r.distanceKm}</Text>
+              <Text style={s.popStatLbl}>km</Text>
+            </View>
+          </View>
+
+          <View style={s.popRoute}>
+            <View style={s.popTl}>
+              <View style={s.popDot} />
+              <View style={s.popLine} />
+              <View style={s.popSq} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text numberOfLines={2} style={s.popAddr}>{r.pickupAddress}</Text>
+              <View style={s.popDiv} />
+              <Text numberOfLines={2} style={s.popAddr}>{r.dropAddress}</Text>
+            </View>
+          </View>
+
+          <View style={s.popTags}>
+            {tags.map((x) => (
+              <View key={x} style={s.popTag}>
+                <Text style={s.popTagTxt}>{x}</Text>
+              </View>
+            ))}
+          </View>
+
+          <View style={s.popBtns}>
+            <Button style={{ flex: 1 }} kind="ghost" title={t('reject')} onPress={onReject} />
+            <Button style={[{ flex: 2 }, s.popAccept]} kind="primary" title={t('accept')} onPress={onAccept} />
+          </View>
+        </View>
+      </View>
+    </Modal>
   );
 }
 
@@ -338,6 +397,32 @@ export function Earnings() {
 }
 
 const s = StyleSheet.create({
+  popBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' },
+  popCard: { backgroundColor: '#fff', borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 18, paddingTop: 14, gap: 12 },
+  popBarTrack: { height: 6, borderRadius: 3, backgroundColor: C.fill, overflow: 'hidden' },
+  popBar: { height: 6, borderRadius: 3 },
+  popHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  popTitle: { fontSize: 20, fontWeight: '800', color: C.ink },
+  popTimer: { backgroundColor: C.ink, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 4 },
+  popTimerTxt: { color: '#fff', fontWeight: '800', fontSize: 15 },
+  popFare: { fontSize: 46, fontWeight: '800', color: C.ink, letterSpacing: -1 },
+  popStats: { flexDirection: 'row', alignItems: 'center', backgroundColor: C.fill, borderRadius: 14, paddingVertical: 10 },
+  popStat: { flex: 1, alignItems: 'center' },
+  popStatNum: { fontSize: 20, fontWeight: '800', color: C.ink },
+  popStatLbl: { fontSize: 12, color: C.muted, fontWeight: '600' },
+  popStatDiv: { width: 1, height: 30, backgroundColor: '#DCDCDC' },
+  popRoute: { flexDirection: 'row', gap: 12 },
+  popTl: { alignItems: 'center', paddingVertical: 4 },
+  popDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: C.green },
+  popLine: { width: 2, flex: 1, backgroundColor: '#C8C8C8', marginVertical: 3 },
+  popSq: { width: 10, height: 10, backgroundColor: C.ink },
+  popAddr: { fontSize: 15, fontWeight: '600', color: C.ink },
+  popDiv: { height: 1, backgroundColor: '#ECECEC', marginVertical: 9 },
+  popTags: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  popTag: { backgroundColor: C.fill, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4 },
+  popTagTxt: { fontSize: 12, fontWeight: '700', color: C.ink2 },
+  popBtns: { flexDirection: 'row', gap: 10, marginTop: 4 },
+  popAccept: { backgroundColor: C.green },
   pending: { backgroundColor: '#FFF7E0', borderColor: '#F0D58A', gap: 4 },
   pendingTitle: { fontSize: 17, fontWeight: '800', color: C.ink },
   statusRow: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#fff', borderRadius: 14, padding: 14, borderWidth: 1, borderColor: C.line },
