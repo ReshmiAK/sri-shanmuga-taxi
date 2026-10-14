@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LiveMap } from '../components/LiveMap';
 import { api } from '../api';
@@ -14,6 +14,7 @@ const call = (n) => Linking.openURL(`tel:${n}`);
 export function RideScreen() {
   const { t, ride, setRide, driverPos, dismissRide } = useSession();
   const insets = useSafeAreaInsets();
+  const { height: screenH } = useWindowDimensions();
   const mapRef = useRef(null);
   const [stars, setStars] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -114,7 +115,7 @@ export function RideScreen() {
 
       <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 12) + 8 }]}>
         <View style={s.handle} />
-        <ScrollView style={{ maxHeight: 440 }} showsVerticalScrollIndicator={false}>
+        <ScrollView style={{ maxHeight: Math.max(360, Math.round(screenH * 0.62)) }} showsVerticalScrollIndicator={false}>
           <View style={s.headRow}>
             <View style={{ flex: 1 }}>
               <Text style={s.headline}>{headline}</Text>

@@ -21,13 +21,12 @@ async function setUpChannels() {
     name: 'Ride offers',
     importance: Notifications.AndroidImportance.MAX,
     vibrationPattern: [0, 600, 300, 600, 300, 600],
-    sound: 'default',
+    // No `sound`: the channel then uses the phone's default notification sound.
     lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
   });
   await Notifications.setNotificationChannelAsync('updates', {
     name: 'Ride updates',
     importance: Notifications.AndroidImportance.HIGH,
-    sound: 'default',
   });
 }
 

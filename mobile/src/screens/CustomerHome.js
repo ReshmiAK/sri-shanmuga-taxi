@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LiveMap } from '../components/LiveMap';
 import * as Location from 'expo-location';
@@ -31,6 +31,7 @@ function scheduledAt(when) {
 export function CustomerHome() {
   const { t, setRide } = useSession();
   const insets = useSafeAreaInsets();
+  const { height: screenH } = useWindowDimensions();
   const mapRef = useRef(null);
   const geoSeq = useRef(0);
 
@@ -286,7 +287,7 @@ export function CustomerHome() {
           </>
         ) : (
           <>
-            <ScrollView style={{ maxHeight: 400 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+            <ScrollView style={{ maxHeight: Math.max(340, Math.round(screenH * 0.58)) }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
               <View style={s.routeCard}>
                 <View style={s.timeline}>
                   <View style={s.tlDot} />

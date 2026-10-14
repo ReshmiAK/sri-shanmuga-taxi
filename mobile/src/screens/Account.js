@@ -4,7 +4,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../api';
 import { useSession } from '../session';
 import { C, inr, stamp } from '../theme';
-import { Button, Card, Chip, Muted, Plate } from '../components/ui';
+import { Button, Muted, Plate, Seg } from '../components/ui';
+
+// Status pill colours: finished trips are calm, cancelled ones are red, live ones are dark.
+const TONE = {
+  completed: { bg: '#E6F4EC', fg: C.green },
+  cancelled: { bg: '#FBEDEC', fg: C.alert },
+  scheduled: { bg: C.fill, fg: C.ink2 },
+};
 
 // Customer trip history.
 export function Trips() {
@@ -17,27 +24,46 @@ export function Trips() {
     api.get('/rides').then(setTrips).catch((e) => setErr(e.message));
   }, []);
 
-  const label = (r) => ({ completed: inr(r.fareFinal), cancelled: t('cancelled'), scheduled: t('scheduledFor'), requested: t('finding'), assigned: t('driverOnWay'), arrived: t('driverArrived'), started: t('onTrip') })[r.status];
+  const status = (r) =>
+    ({ completed: t('completed'), cancelled: t('cancelled'), scheduled: t('scheduledFor'), requested: t('finding'), assigned: t('driverOnWay'), arrived: t('driverArrived'), started: t('onTrip') })[r.status] || r.status;
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: C.bg }} contentContainerStyle={{ padding: 16, paddingTop: insets.top + 16, gap: 12 }}>
       <Text style={s.title}>{t('trips')}</Text>
       {err ? <Text style={{ color: C.alert }}>{err}</Text> : null}
       {trips && trips.length === 0 && <Muted>{t('noTrips')}</Muted>}
-      {trips?.map((r) => (
-        <Card key={r.id} style={{ gap: 4 }}>
-          <View style={s.row}>
-            <Text style={[s.name, { flex: 1 }]} numberOfLines={1}>{r.dropAddress}</Text>
-            <Text style={s.fare}>{label(r)}</Text>
+      {trips?.map((r) => {
+        const tone = TONE[r.status] || { bg: C.ink, fg: '#fff' };
+        return (
+          <View key={r.id} style={s.trip}>
+            <View style={s.tripTop}>
+              <Text style={s.when}>{r.status === 'scheduled' ? stamp(r.scheduledAt) : stamp(r.createdAt)}</Text>
+              <View style={[s.pill, { backgroundColor: tone.bg }]}>
+                <Text style={[s.pillText, { color: tone.fg }]}>{status(r)}</Text>
+              </View>
+            </View>
+            <View style={s.route}>
+              <View style={s.timeline}>
+                <View style={s.tlDot} />
+                <View style={s.tlLine} />
+                <View style={s.tlSq} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text numberOfLines={1} style={s.addr}>{r.pickupAddress}</Text>
+                <View style={s.rDiv} />
+                <Text numberOfLines={1} style={s.addr}>{r.dropAddress}</Text>
+              </View>
+            </View>
+            <View style={s.tripBottom}>
+              <View style={{ flex: 1, gap: 4 }}>
+                {r.driverName ? <Muted>{r.driverName}</Muted> : null}
+                {r.vehicleNumber ? <Plate>{r.vehicleNumber}</Plate> : null}
+              </View>
+              <Text style={s.fare}>{inr(r.status === 'completed' ? r.fareFinal : r.fareEstimate)}</Text>
+            </View>
           </View>
-          <Muted numberOfLines={1}>{r.pickupAddress}</Muted>
-          <Muted>
-            {r.status === 'scheduled' ? stamp(r.scheduledAt) : stamp(r.createdAt)}
-            {r.driverName ? ` · ${r.driverName}` : ''}
-          </Muted>
-          {r.vehicleNumber ? <Plate>{r.vehicleNumber}</Plate> : null}
-        </Card>
-      ))}
+        );
+      })}
     </ScrollView>
   );
 }
@@ -45,25 +71,29 @@ export function Trips() {
 export function Account() {
   const { t, user, lang, setLang, logout } = useSession();
   const insets = useSafeAreaInsets();
+  const initial = (user.name || user.phone || '?').trim().charAt(0).toUpperCase();
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: C.bg }} contentContainerStyle={{ padding: 16, paddingTop: insets.top + 16, gap: 14 }}>
+    <ScrollView style={{ flex: 1, backgroundColor: C.bg }} contentContainerStyle={{ padding: 16, paddingTop: insets.top + 16, gap: 18 }}>
       <Text style={s.title}>{t('account')}</Text>
-      <Card style={{ gap: 4 }}>
-        <Text style={s.name}>{user.name}</Text>
-        <Muted>{user.phone}</Muted>
-        {user.driver ? (
-          <View style={{ marginTop: 6, gap: 4 }}>
-            <Plate>{user.driver.vehicleNumber}</Plate>
-            <Muted>{user.driver.vehicleModel || ''}</Muted>
-          </View>
-        ) : null}
-      </Card>
-      <View>
-        <Muted style={{ marginBottom: 8 }}>{t('language')}</Muted>
-        <View style={s.row}>
-          <Chip label="English" on={lang === 'en'} onPress={() => setLang('en')} />
-          <Chip label="தமிழ்" on={lang === 'ta'} onPress={() => setLang('ta')} />
+      <View style={s.profile}>
+        <View style={s.avatar}><Text style={s.avatarTxt}>{initial}</Text></View>
+        <View style={{ flex: 1 }}>
+          <Text style={s.name}>{user.name || user.phone}</Text>
+          <Muted>{user.phone}</Muted>
         </View>
+      </View>
+      {user.driver ? (
+        <View style={s.vehicle}>
+          <View style={{ flex: 1 }}>
+            <Muted>{t('vehicle')}</Muted>
+            <Text style={s.model}>{user.driver.vehicleModel || user.driver.vehicleType}</Text>
+          </View>
+          <Plate>{user.driver.vehicleNumber}</Plate>
+        </View>
+      ) : null}
+      <View>
+        <Muted style={{ marginBottom: 8, fontWeight: '600' }}>{t('language')}</Muted>
+        <Seg value={lang} onChange={setLang} options={[{ value: 'en', label: 'English' }, { value: 'ta', label: 'தமிழ்' }]} />
       </View>
       <Button kind="danger" title={t('logout')} onPress={logout} />
     </ScrollView>
@@ -71,8 +101,25 @@ export function Account() {
 }
 
 const s = StyleSheet.create({
-  title: { fontSize: 22, fontWeight: '800', color: C.ink },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  name: { fontSize: 17, fontWeight: '700', color: C.ink },
-  fare: { fontSize: 16, fontWeight: '800', color: C.ink },
+  title: { fontSize: 26, fontWeight: '800', color: C.ink },
+  name: { fontSize: 18, fontWeight: '800', color: C.ink },
+  fare: { fontSize: 18, fontWeight: '800', color: C.ink },
+  trip: { backgroundColor: '#fff', borderRadius: 16, borderWidth: 1, borderColor: C.line, padding: 14, gap: 12 },
+  tripTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  when: { fontSize: 13, color: C.muted, fontWeight: '600' },
+  pill: { borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4 },
+  pillText: { fontSize: 12, fontWeight: '800' },
+  route: { flexDirection: 'row', gap: 12 },
+  timeline: { alignItems: 'center', paddingVertical: 4 },
+  tlDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: C.green },
+  tlLine: { width: 2, flex: 1, backgroundColor: '#C8C8C8', marginVertical: 3 },
+  tlSq: { width: 10, height: 10, backgroundColor: C.ink },
+  addr: { fontSize: 15, fontWeight: '600', color: C.ink },
+  rDiv: { height: 1, backgroundColor: '#ECECEC', marginVertical: 9 },
+  tripBottom: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  profile: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  avatar: { width: 60, height: 60, borderRadius: 30, backgroundColor: C.plate, alignItems: 'center', justifyContent: 'center' },
+  avatarTxt: { fontSize: 26, fontWeight: '800', color: C.plateInk },
+  vehicle: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.fill, borderRadius: 16, padding: 14 },
+  model: { fontSize: 17, fontWeight: '800', color: C.ink, marginTop: 2 },
 });
