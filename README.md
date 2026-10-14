@@ -76,6 +76,16 @@ Documents are stored in the database, so your daily `pg_dump` backs them up. Onl
 
 When upgrading from a version without vehicles, `npm run migrate` turns each existing driver's vehicle details into a vehicle allocated to that driver and moves their RC and insurance files over. Nothing needs re-entering.
 
+## Sharing a trip with family
+
+On the ride screen the customer taps **Share trip with family**. The phone's share sheet opens with a link (for example `https://your-server/t/Ka9_xBF...`). Anyone with the link can follow the trip on a map with no app and no login:
+
+- They see the driver's first name, the vehicle and number plate, the pickup and drop, and the car moving live.
+- They never see phone numbers, the trip OTP, the fare, or the customer's full name.
+- The link is 24 random characters and works only for that one trip. The customer can press **Stop sharing** to switch it off, and it stops working `SHARE_LINGER_HOURS` (default 2) after the trip ends.
+
+Set `PUBLIC_URL` in `backend/.env` to your server's public address so the links are correct. Without it the app builds the link from the address it already uses, which only works for people on the same network.
+
 ## Put it live
 
 | What | Notes |

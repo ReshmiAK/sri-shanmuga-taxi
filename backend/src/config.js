@@ -8,6 +8,11 @@ const cfg = {
   isProd: env.NODE_ENV === 'production',
   databaseUrl: env.DATABASE_URL || 'postgres://taxi:taxi@localhost:5432/taxi',
   jwtSecret: env.JWT_SECRET || 'dev-only-change-me',
+  // Public address of this server (https://taxi.example.com), used to build links people can open.
+  // Leave empty and the app builds links from the address it already talks to.
+  publicUrl: (env.PUBLIC_URL || '').replace(/\/$/, ''),
+  // How long a trip link keeps working after the trip ends.
+  shareLingerHours: num(env.SHARE_LINGER_HOURS, 2),
 
   // OTP. In dev mode the code is printed to the console and returned by the API.
   otpDevMode: env.OTP_DEV_MODE === 'true',

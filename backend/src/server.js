@@ -27,10 +27,16 @@ function createApp() {
 
   app.use('/api', require('./routes/auth'));
   app.use('/api', require('./routes/rides'));
+  app.use('/api', require('./routes/track'));
   app.use('/api/driver', require('./routes/driver'));
   app.use('/api/admin', require('./routes/admin'));
 
   app.use('/admin', express.static(path.join(__dirname, '../public/admin')));
+  // The shared-trip page. Every /t/<token> serves the same file; it reads the token from its own address.
+  app.get('/t/:token', (_req, res) => {
+    res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow' });
+    res.sendFile(path.join(__dirname, '../public/track/index.html'));
+  });
   app.get('/', (_req, res) => res.redirect('/admin/'));
 
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));

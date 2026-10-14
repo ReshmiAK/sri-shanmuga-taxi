@@ -1,4 +1,6 @@
 const express = require('express');
+const crypto = require('crypto');
+const cfg = require('../config');
 const db = require('../db');
 const { requireAuth } = require('../auth');
 const { HttpError, camelize, haversineKm } = require('../utils');
@@ -67,6 +69,31 @@ router.post('/rides/:id/cancel', auth, async (req, res) => {
   const { reason } = S.z.object({ reason: S.z.string().trim().max(200).optional() }).parse(req.body || {});
   const ride = await rides.cancelRide(idParam(req), req.user, reason);
   res.json(rides.present(ride, audience(req.user)));
+});
+
+// Switches on a family-visible live link for this trip (or returns the one already on).
+router.post('/rides/:id/share', requireAuth('customer'), async (req, res) => {
+  const id = idParam(req);
+  const ride = await rides.getRide(id);
+  if (!ride || ride.customer_id !== req.user.id) throw new HttpError(404, 'Ride not found');
+  if (!['scheduled', 'requested', 'assigned', 'arrived', 'started'].includes(ride.status)) {
+    throw new HttpError(409, 'This trip has ended, so it cannot be shared any more');
+  }
+  let token = ride.share_token;
+  if (!token) {
+    token = crypto.randomBytes(18).toString('base64url'); // 24 characters, about 144 bits
+    await db.query('UPDATE rides SET share_token = $2 WHERE id = $1', [id, token]);
+  }
+  const path = `/t/${token}`;
+  res.json({ token, path, url: cfg.publicUrl ? cfg.publicUrl + path : null });
+});
+
+// Switches the link off. Anyone holding it sees "no longer active".
+router.post('/rides/:id/unshare', requireAuth('customer'), async (req, res) => {
+  const id = idParam(req);
+  const r = await db.query('UPDATE rides SET share_token = NULL WHERE id = $1 AND customer_id = $2', [id, req.user.id]);
+  if (!r.rowCount) throw new HttpError(404, 'Ride not found');
+  res.json({ ok: true });
 });
 
 router.post('/rides/:id/rate', requireAuth('customer'), async (req, res) => {

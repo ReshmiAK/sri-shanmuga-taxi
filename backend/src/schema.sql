@@ -194,3 +194,8 @@ WHERE x.kind IN ('rc','insurance') AND d.vehicle_id IS NOT NULL
 ON CONFLICT (vehicle_id, kind) DO NOTHING;
 DELETE FROM driver_documents x USING drivers d
 WHERE x.driver_id = d.user_id AND x.kind IN ('rc','insurance') AND d.vehicle_id IS NOT NULL;
+
+-- A customer can share a live link to one trip with family. The token is long and random, only that
+-- trip's status, vehicle and live position are visible through it, and the customer can switch it off.
+ALTER TABLE rides ADD COLUMN IF NOT EXISTS share_token TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS rides_share_token_idx ON rides (share_token) WHERE share_token IS NOT NULL;

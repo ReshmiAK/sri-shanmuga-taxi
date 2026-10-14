@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Follow this trip · Sri Shanmuga Call Taxi</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  :root { --ink:#0b0b0b; --muted:#6b6b6b; --fill:#f3f3f3; --line:#e4e4e4; --plate:#f6c90e; --green:#1f8a5b; --red:#c93b32; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: #fff; }
+  #map { position: fixed; inset: 0 0 auto 0; bottom: 0; background: #eef0f3; }
+  .sheet { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-radius: 22px 22px 0 0; padding: 10px 18px 22px;
+           box-shadow: 0 -4px 20px rgba(0,0,0,.18); max-height: 60vh; overflow: auto; z-index: 1000; }
+  .handle { width: 40px; height: 5px; border-radius: 3px; background: #d9d9d9; margin: 0 auto 12px; }
+  h1 { font-size: 21px; margin: 0 0 2px; }
+  .sub { color: var(--muted); font-size: 14px; margin: 0; }
+  .driver { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .avatar { width: 46px; height: 46px; border-radius: 50%; background: var(--plate); display: grid; place-items: center; font-weight: 800; font-size: 20px; }
+  .name { font-weight: 800; font-size: 17px; }
+  .plate { margin-left: auto; background: var(--plate); border: 1.5px solid #14171c; border-radius: 5px; padding: 1px 8px; font-weight: 800; letter-spacing: 1px; font-size: 15px; white-space: nowrap; }
+  .route { display: flex; gap: 12px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .tl { display: flex; flex-direction: column; align-items: center; padding: 4px 0; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--green); }
+  .sq { width: 10px; height: 10px; background: var(--ink); }
+  .ln { width: 2px; flex: 1; background: #c8c8c8; margin: 3px 0; }
+  .addr { font-weight: 600; font-size: 15px; }
+  .div { height: 1px; background: #ececec; margin: 9px 0; }
+  .badge { display: inline-block; border-radius: 12px; padding: 3px 10px; font-size: 12px; font-weight: 800; background: var(--fill); }
+  .ok { background: #e6f4ec; color: var(--green); } .bad { background: #fbedec; color: var(--red); } .live { background: var(--ink); color: #fff; }
+  .foot { margin-top: 14px; font-size: 12px; color: var(--muted); }
+  .car { font-size: 30px; line-height: 30px; text-align: center; filter: drop-shadow(0 1px 3px rgba(0,0,0,.6)); }
+  .pin { width: 20px; height: 20px; border-radius: 50%; border: 4px solid #1c2431; box-sizing: border-box; }
+  .pin.p { background: var(--plate); } .pin.d { background: #1c2431; border-color: #fff; }
+  .msg { position: fixed; inset: 0; display: none; place-items: center; background: #fff; z-index: 2000; text-align: center; padding: 30px; }
+  .msg h1 { font-size: 22px; } .msg p { color: var(--muted); }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="sheet" id="sheet" hidden>
+  <div class="handle"></div>
+  <h1 id="headline">Loading…</h1>
+  <p class="sub" id="subline"></p>
+  <div class="driver" id="driver" hidden>
+    <div class="avatar" id="avatar"></div>
+    <div><div class="name" id="dname"></div><div class="sub" id="dmeta"></div></div>
+    <div class="plate" id="plate"></div>
+  </div>
+  <div class="route">
+    <div class="tl"><div class="dot"></div><div class="ln"></div><div class="sq"></div></div>
+    <div style="flex:1;min-width:0"><div class="addr" id="from"></div><div class="div"></div><div class="addr" id="to"></div></div>
+  </div>
+  <div class="foot" id="foot">Updates every few seconds. Sri Shanmuga Call Taxi &amp; Cars</div>
+</div>
+<div class="msg" id="msg"><div><h1 id="msgTitle"></h1><p id="msgBody"></p></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+(function () {
+  var token = location.pathname.split('/').filter(Boolean).pop() || '';
+  var $ = function (id) { return document.getElementById(id); };
+  var map = L.map('map', { zoomControl: false }).setView([12.1277, 78.1579], 13);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+
+  var pickupM = null, dropM = null, carM = null, fitted = false, timer = null, anim = 0, routeKey = '', routeLine = null;
+  var icon = function (cls) { return L.divIcon({ className: '', html: '<div class="pin ' + cls + '"></div>', iconSize: [20, 20], iconAnchor: [10, 10] }); };
+  var carIcon = L.divIcon({ className: '', html: '<div class="car">🚕</div>', iconSize: [32, 32], iconAnchor: [16, 16] });
+
+  var HEAD = {
+    scheduled: ['Trip is booked', 'Not started yet'],
+    requested: ['Finding a driver', 'A car has not been assigned yet'],
+    assigned: ['Driver is on the way', 'Heading to the pickup point'],
+    arrived: ['Driver has arrived', 'Waiting at the pickup point'],
+    started: ['On the trip', 'Heading to the drop point'],
+    completed: ['Trip completed', 'Reached the destination safely'],
+    cancelled: ['Trip cancelled', 'This trip did not go ahead']
+  };
+
+  function stop(title, body) {
+    clearInterval(timer);
+    $('msgTitle').textContent = title; $('msgBody').textContent = body; $('msg').style.display = 'grid';
+  }
+
+  function glide(m, lat, lng) {
+    var a = m.getLatLng();
+    if (Math.abs(a.lat - lat) < 1e-7 && Math.abs(a.lng - lng) < 1e-7) return;
+    cancelAnimationFrame(anim);
+    var t0 = null;
+    (function step(ts) {
+      if (t0 === null) t0 = ts;
+      var k = Math.min(1, (ts - t0) / 1000);
+      m.setLatLng([a.lat + (lat - a.lat) * k, a.lng + (lng - a.lng) * k]);
+      if (k < 1) anim = requestAnimationFrame(step);
+    })(performance.now());
+  }
+
+  function showRoute(from, to) {
+    var key = from.lat.toFixed(3) + ',' + from.lng.toFixed(3) + '>' + to.lat.toFixed(3) + ',' + to.lng.toFixed(3);
+    if (key === routeKey) return;
+    routeKey = key;
+    var url = 'https://router.project-osrm.org/route/v1/driving/' + from.lng + ',' + from.lat + ';' + to.lng + ',' + to.lat + '?overview=full&geometries=geojson';
+    fetch(url).then(function (r) { return r.json(); }).then(function (j) {
+      var rt = j.routes && j.routes[0]; if (!rt) return;
+      var pts = rt.geometry.coordinates.map(function (c) { return [c[1], c[0]]; });
+      if (routeLine) map.removeLayer(routeLine);
+      routeLine = L.polyline(pts, { color: '#2f6fed', weight: 5, opacity: 0.95 }).addTo(map);
+    }).catch(function () {});
+  }
+
+  function render(d) {
+    $('sheet').hidden = false;
+    var h = HEAD[d.status] || [d.status, ''];
+    $('headline').textContent = (d.riderName ? d.riderName + ': ' : '') + h[0];
+    $('subline').textContent = d.status === 'scheduled' && d.scheduledAt
+      ? 'Planned for ' + new Date(d.scheduledAt).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+      : h[1];
+    $('from').textContent = d.pickup.address;
+    $('to').textContent = d.drop.address;
+
+    if (d.driver) {
+      $('driver').hidden = false;
+      $('avatar').textContent = (d.driver.firstName || '?').charAt(0).toUpperCase();
+      $('dname').textContent = d.driver.firstName || 'Driver';
+      $('dmeta').textContent = [d.driver.vehicleModel, d.driver.rating ? '★ ' + d.driver.rating : ''].filter(Boolean).join(' · ');
+      $('plate').textContent = d.driver.vehicleNumber || '';
+    } else {
+      $('driver').hidden = true;
+    }
+
+    if (!pickupM) pickupM = L.marker([d.pickup.lat, d.pickup.lng], { icon: icon('p') }).addTo(map);
+    if (!dropM) dropM = L.marker([d.drop.lat, d.drop.lng], { icon: icon('d') }).addTo(map);
+
+    var live = d.driver && d.driver.lat != null && ['assigned', 'arrived', 'started'].indexOf(d.status) >= 0;
+    if (live) {
+      if (!carM) carM = L.marker([d.driver.lat, d.driver.lng], { icon: carIcon }).addTo(map);
+      else glide(carM, d.driver.lat, d.driver.lng);
+      var target = d.status === 'started' ? d.drop : d.pickup;
+      showRoute({ lat: d.driver.lat, lng: d.driver.lng }, target);
+    } else if (carM) {
+      map.removeLayer(carM); carM = null;
+    }
+    if (!live && ['requested', 'scheduled'].indexOf(d.status) >= 0) showRoute(d.pickup, d.drop);
+
+    if (!fitted) {
+      var pts = [[d.pickup.lat, d.pickup.lng], [d.drop.lat, d.drop.lng]];
+      if (live) pts.push([d.driver.lat, d.driver.lng]);
+      map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [40, 60], paddingBottomRight: [40, Math.round(window.innerHeight * 0.45)], maxZoom: 16 });
+      fitted = true;
+    }
+    if (d.status === 'completed' || d.status === 'cancelled') {
+      clearInterval(timer);
+      $('foot').textContent = 'This trip has ended. This link stops working a couple of hours after the trip ends.';
+    }
+  }
+
+  function poll() {
+    fetch('/api/track/' + encodeURIComponent(token), { cache: 'no-store' })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+      .then(function (x) {
+        if (!x.ok) return stop('This link is no longer available', (x.body && x.body.error) || 'The trip may have ended or sharing was switched off.');
+        render(x.body);
+      })
+      .catch(function () { /* brief network blip: keep the last view and try again */ });
+  }
+
+  poll();
+  timer = setInterval(poll, 5000);
+})();
+</script>
+</body>
+</html>

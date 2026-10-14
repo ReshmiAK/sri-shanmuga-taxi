@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, Share, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LiveMap } from '../components/LiveMap';
 import { api } from '../api';
 import { useSession } from '../session';
 import { useRoutePath } from '../useRoutePath';
-import { OFFICE_PHONE, SERVICE_CENTER } from '../config';
+import { API_URL, OFFICE_PHONE, SERVICE_CENTER } from '../config';
 import { C, inr } from '../theme';
 import { Button, Card, Muted, Plate } from '../components/ui';
 
@@ -19,6 +19,7 @@ export function RideScreen() {
   const [stars, setStars] = useState(0);
   const [busy, setBusy] = useState(false);
   const [slow, setSlow] = useState(false); // waiting a while for a driver
+  const [sharing, setSharing] = useState(false); // a family link is switched on for this ride
 
   const live = driverPos && driverPos.rideId === ride.id ? { latitude: driverPos.lat, longitude: driverPos.lng } : null;
   const known = ride.driverLat != null ? { latitude: ride.driverLat, longitude: ride.driverLng } : null;
@@ -66,6 +67,25 @@ export function RideScreen() {
     { id: 'drop', lat: ride.dropLat, lng: ride.dropLng, kind: 'drop' },
     ...(driverAt && ['assigned', 'arrived', 'started'].includes(ride.status) ? [{ id: 'driver', lat: driverAt.latitude, lng: driverAt.longitude, kind: 'driver', label: ride.driverName || '' }] : []),
   ];
+
+  // Turns on a link that anyone can open to follow this trip, then hands it to the phone's share sheet.
+  async function shareTrip() {
+    try {
+      const r = await api.post(`/rides/${ride.id}/share`, {});
+      setSharing(true);
+      const url = r.url || API_URL + r.path;
+      await Share.share({ message: t('shareMsg').replace('{url}', url) });
+    } catch (e) {
+      Alert.alert('', e.message);
+    }
+  }
+
+  async function stopSharing() {
+    try {
+      await api.post(`/rides/${ride.id}/unshare`, {});
+    } catch {}
+    setSharing(false);
+  }
 
   function cancel() {
     Alert.alert(t('cancelAsk'), '', [
@@ -168,6 +188,23 @@ export function RideScreen() {
             </View>
           )}
 
+          {['requested', 'assigned', 'arrived', 'started'].includes(ride.status) && (
+            <View style={{ marginTop: 14, gap: 8 }}>
+              <Pressable onPress={shareTrip} style={s.shareBtn} accessibilityLabel={t('shareTrip')}>
+                <Text style={s.shareGlyph}>🔗</Text>
+                <Text style={s.shareTxt}>{t('shareTrip')}</Text>
+              </Pressable>
+              {sharing && (
+                <View style={s.sharingRow}>
+                  <Muted style={{ flex: 1 }}>{t('sharingOn')}</Muted>
+                  <Pressable onPress={stopSharing} hitSlop={8}>
+                    <Text style={s.stopTxt}>{t('stopSharing')}</Text>
+                  </Pressable>
+                </View>
+              )}
+            </View>
+          )}
+
           {showOtp && (
             <View style={s.otpBox}>
               <Muted style={{ marginBottom: 8, fontWeight: '600' }}>{t('tripOtp')}</Muted>
@@ -246,6 +283,11 @@ const s = StyleSheet.create({
   callBtn: { flex: 1, minHeight: 48, borderRadius: 24, backgroundColor: C.fill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   callGlyph: { fontSize: 16 },
   callTxt: { fontSize: 16, fontWeight: '700', color: C.ink },
+  shareBtn: { minHeight: 48, borderRadius: 24, backgroundColor: C.fill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  shareGlyph: { fontSize: 16 },
+  shareTxt: { fontSize: 16, fontWeight: '700', color: C.ink },
+  sharingRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  stopTxt: { color: C.alert, fontWeight: '800', fontSize: 14 },
   otpBox: { marginTop: 16, backgroundColor: C.fill, borderRadius: 14, padding: 14 },
   otpRow: { flexDirection: 'row', gap: 10 },
   otpDigit: { width: 52, height: 60, borderRadius: 12, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },

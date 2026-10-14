@@ -499,6 +499,68 @@ test('only an admin adds company vehicles, and a driver needs a free one allocat
   assert.match((await api('PATCH', `/api/admin/drivers/${e.id}`, { approved: true }, admin.token)).body.error, /Upload the/);
 });
 
+test('a customer can share a live trip link that shows no private details and can be switched off', async () => {
+  const admin = await ok('POST', '/api/auth/admin-login', { phone: '9000000001', password: 'admin-pass-1' });
+  const anbu = await addApprovedDriver(admin, { phone: '9000000081', name: 'Anbu Kumar', vehicleType: 'hatchback', vehicleNumber: 'TN 29 SH 0001', vehicleModel: 'Swift' });
+  const driver = await loginWithOtp('9000000081');
+  await ok('POST', '/api/driver/status', { online: true, lat: 12.129, lng: 78.157 }, driver.token);
+  const cust = await loginWithOtp('9000000082', 'Priya Devi');
+  const other = await loginWithOtp('9000000083', 'Someone Else');
+
+  const ride = await ok('POST', '/api/rides', { pickup: PICKUP, drop: DROP, vehicleType: 'hatchback' }, cust.token);
+
+  // Only the customer who owns the ride can share it
+  assert.equal((await api('POST', `/api/rides/${ride.id}/share`, null, other.token)).status, 404);
+  assert.equal((await api('POST', `/api/rides/${ride.id}/share`, null, driver.token)).status, 403);
+  assert.equal((await api('POST', `/api/rides/${ride.id}/share`)).status, 401);
+
+  const shared = await ok('POST', `/api/rides/${ride.id}/share`, null, cust.token);
+  assert.match(shared.token, /^[A-Za-z0-9_-]{24}$/);
+  assert.equal(shared.path, `/t/${shared.token}`);
+  const again = await ok('POST', `/api/rides/${ride.id}/share`, null, cust.token);
+  assert.equal(again.token, shared.token, 'sharing twice gives the same link');
+
+  // Public view: no login, nothing private
+  // The office assigns it (other test drivers may be online and nearer, so dispatch is not left to chance)
+  await ok('POST', `/api/admin/rides/${ride.id}/assign`, { driverId: anbu.id }, admin.token);
+  await ok('POST', '/api/driver/location', { lat: 12.1285, lng: 78.1575 }, driver.token);
+  const view = await api('GET', `/api/track/${shared.token}`);
+  assert.equal(view.status, 200);
+  assert.equal(view.body.status, 'assigned');
+  assert.equal(view.body.riderName, 'Priya');
+  assert.equal(view.body.driver.firstName, 'Anbu');
+  assert.equal(view.body.driver.vehicleNumber, 'TN 29 SH 0001');
+  assert.equal(view.body.driver.lat, 12.1285);
+  const text = JSON.stringify(view.body);
+  for (const secret of ['9000000081', '9000000082', ride.startOtp, 'fare', 'Kumar', 'Devi']) {
+    assert.ok(!text.includes(secret), `public view must not contain ${secret}`);
+  }
+  assert.equal(view.body.driver.phone, undefined);
+
+  // Bad and unknown tokens
+  assert.equal((await api('GET', '/api/track/short')).status, 404);
+  assert.equal((await api('GET', `/api/track/${'a'.repeat(24)}`)).status, 404);
+  const page = await fetch(`${base}/t/${shared.token}`);
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /Follow this trip/);
+
+  // The customer switches it off
+  assert.equal((await api('POST', `/api/rides/${ride.id}/unshare`, null, other.token)).status, 404);
+  await ok('POST', `/api/rides/${ride.id}/unshare`, null, cust.token);
+  assert.equal((await api('GET', `/api/track/${shared.token}`)).status, 404);
+
+  // A finished trip cannot be shared, and an old link closes after the linger window
+  const second = await ok('POST', `/api/rides/${ride.id}/share`, null, cust.token);
+  await ok('POST', `/api/driver/rides/${ride.id}/arrived`, null, driver.token);
+  const full = await ok('GET', `/api/rides/${ride.id}`, null, cust.token);
+  await ok('POST', `/api/driver/rides/${ride.id}/start`, { otp: full.startOtp }, driver.token);
+  await ok('POST', `/api/driver/rides/${ride.id}/complete`, {}, driver.token);
+  assert.equal((await api('GET', `/api/track/${second.token}`)).body.status, 'completed', 'link still works just after the trip');
+  assert.equal((await api('POST', `/api/rides/${ride.id}/share`, null, cust.token)).status, 409);
+  await db.query(`UPDATE rides SET completed_at = now() - interval '3 hours' WHERE id = $1`, [ride.id]);
+  assert.equal((await api('GET', `/api/track/${second.token}`)).status, 404, 'link expires after the linger window');
+});
+
 test('trip OTP locks after wrong tries, extra charges are capped, a driver is never offered two rides at once', async () => {
   const admin = await ok('POST', '/api/auth/admin-login', { phone: '9000000001', password: 'admin-pass-1' });
   const kumar = await addApprovedDriver(admin, { phone: '9000000041', name: 'Kumar', vehicleType: 'sedan', vehicleNumber: 'TN 29 GH 4321' });
