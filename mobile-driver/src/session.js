@@ -12,19 +12,15 @@ const Ctx = createContext(null);
 export const useSession = () => useContext(Ctx);
 
 const LIVE = ['requested', 'assigned', 'arrived', 'started'];
-const MISSED_WINDOW_MS = 6 * 60 * 60 * 1000;
 
 export function SessionProvider({ children }) {
   const [booting, setBooting] = useState(true);
-  const [user, setUser] = useState(null);
+  const [user, setUser] = useState(null); // a driver, or office staff (role 'admin')
   const [lang, setLangState] = useState('en');
-  const [ride, setRide] = useState(null); // the ride being shown (live, or just finished)
-  const [offer, setOffer] = useState(null); // driver only
-  const [driverPos, setDriverPos] = useState(null); // customer only
-  const [repeatDrop, setRepeatDrop] = useState(null); // customer: a past trip's drop to book again
+  const [ride, setRide] = useState(null); // driver: the ride being shown (live, or just finished)
+  const [offer, setOffer] = useState(null); // driver: a ride offered to them right now
   const socketRef = useRef(null);
-  const roleRef = useRef(null);
-  roleRef.current = user?.role;
+  const listeners = useRef(new Set()); // office screens subscribe here to live events
 
   const t = useCallback((k) => STRINGS[lang][k] ?? STRINGS.en[k] ?? k, [lang]);
 
@@ -37,16 +33,7 @@ export function SessionProvider({ children }) {
   const refreshRide = useCallback(async () => {
     try {
       const r = await api.get('/rides/active');
-      // A trip that finished while the app was closed still deserves its fare summary and rating prompt.
-      let missed = null;
-      if (!r && roleRef.current === 'customer') {
-        const dismissed = Number(await SecureStore.getItemAsync('dismissedRide').catch(() => null));
-        const recent = (await api.get('/rides')).find(
-          (x) => x.status === 'completed' && !x.rating && x.id !== dismissed && Date.now() - new Date(x.completedAt) < MISSED_WINDOW_MS
-        );
-        missed = recent || null;
-      }
-      setRide((prev) => (r ? r : prev && ['completed', 'cancelled'].includes(prev.status) ? prev : missed));
+      setRide((prev) => (r ? r : prev && ['completed', 'cancelled'].includes(prev.status) ? prev : null));
     } catch {}
   }, []);
 
@@ -98,28 +85,31 @@ export function SessionProvider({ children }) {
 
   // Realtime connection while logged in.
   useEffect(() => {
-    if (!user || user.role === 'admin') return undefined;
-    const token = SecureStore.getItemAsync('token');
+    if (!user || (user.role !== 'driver' && user.role !== 'admin')) return undefined;
+    const isDriver = user.role === 'driver';
     let socket;
     let cancelled = false;
-    token.then((tk) => {
+    SecureStore.getItemAsync('token').then((tk) => {
       if (cancelled || !tk) return;
       socket = io(API_URL, { auth: { token: tk }, transports: ['websocket'], reconnection: true, reconnectionDelayMax: 8000 });
       socketRef.current = socket;
 
+      // Office screens get every event (ride:update, ride:unassigned, driver:location, ...).
+      socket.onAny((event, payload) => listeners.current.forEach((fn) => fn(event, payload)));
+      if (!isDriver) return;
+
       socket.on('connect', () => {
         refreshRide();
-        if (user.role === 'driver') fetchOffer();
+        fetchOffer();
       });
       socket.on('ride:update', (r) =>
         setRide((prev) => {
-          if (user.role === 'driver' && r.driverId !== user.id) return prev?.id === r.id ? null : prev;
+          if (r.driverId !== user.id) return prev?.id === r.id ? null : prev;
           if (r.status === 'scheduled') return prev;
           if (prev && prev.id !== r.id && !LIVE.includes(r.status)) return prev;
           return r;
         })
       );
-      socket.on('ride:driver_location', (p) => setDriverPos(p));
       socket.on('ride:offer', (o) => {
         setOffer({ ...o, receivedAt: Date.now() });
         Vibration.vibrate([0, 600, 300, 600, 300, 600]);
@@ -132,13 +122,17 @@ export function SessionProvider({ children }) {
       socket.on('ride:removed', ({ rideId }) => {
         setRide((prev) => (prev?.id === rideId ? null : prev));
         setOffer((prev) => (prev?.ride.id === rideId ? null : prev));
-        if (user.role === 'driver') Alert.alert('', STRINGS[lang].removed);
+        Alert.alert('', STRINGS[lang].removed);
       });
     });
+    if (!isDriver) return () => {
+      cancelled = true;
+      socket?.disconnect();
+    };
     refreshRide();
     const refresh = () => {
       refreshRide();
-      if (user.role === 'driver') fetchOffer();
+      fetchOffer();
     };
     const sub = AppState.addEventListener('change', (s) => s === 'active' && refresh());
     registerPush();
@@ -152,17 +146,18 @@ export function SessionProvider({ children }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id, user?.role]);
 
+  const subscribe = useCallback((fn) => {
+    listeners.current.add(fn);
+    return () => listeners.current.delete(fn);
+  }, []);
+
   const value = useMemo(
     () => ({
-      booting, user, setUser, lang, setLang, t, ride, setRide, offer, setOffer, driverPos, repeatDrop, setRepeatDrop,
-      socket: socketRef, login, logout, refreshRide,
-      dismissRide: () => {
-        if (ride) SecureStore.setItemAsync('dismissedRide', String(ride.id)).catch(() => {});
-        setRide(null);
-        setDriverPos(null);
-      },
+      booting, user, setUser, lang, setLang, t, ride, setRide, offer, setOffer,
+      socket: socketRef, subscribe, login, logout, refreshRide,
+      dismissRide: () => setRide(null),
     }),
-    [booting, user, lang, setLang, t, ride, offer, driverPos, repeatDrop, login, logout, refreshRide]
+    [booting, user, lang, setLang, t, ride, offer, subscribe, login, logout, refreshRide]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

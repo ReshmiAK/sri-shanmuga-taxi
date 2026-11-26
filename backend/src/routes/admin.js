@@ -6,6 +6,7 @@ const { HttpError, camelize } = require('../utils');
 const fare = require('../services/fare');
 const rides = require('../services/rides');
 const S = require('./schemas');
+const { rawFile, uploadedFile } = require('./uploads');
 
 const router = express.Router();
 router.use(requireAuth('admin'));
@@ -140,7 +141,9 @@ const VEHICLE_SELECT = `
 const DRIVER_SELECT = `
   SELECT u.id, u.name, u.phone, u.is_active, d.vehicle_id, d.vehicle_type, d.vehicle_number, d.vehicle_model, d.seats,
          d.licence_no, d.licence_expiry, d.rc_expiry, d.insurance_expiry, d.approved, d.status, d.lat, d.lng, d.last_seen,
-         d.approved_at,
+         d.approved_at, d.rejected_at, d.reject_reason, d.submitted_at,
+         CASE WHEN d.approved THEN 'approved' WHEN d.rejected_at IS NOT NULL THEN 'rejected'
+              WHEN d.approved_at IS NOT NULL THEN 'suspended' ELSE 'pending' END AS review_status,
          COALESCE((SELECT array_agg(kind) FROM driver_documents x WHERE x.driver_id = u.id AND x.kind IN ('photo','licence')), '{}')
            || COALESCE((SELECT array_agg(kind) FROM vehicle_documents x WHERE x.vehicle_id = d.vehicle_id), '{}') AS documents,
          CASE WHEN d.rating_count > 0 THEN ROUND(d.rating_sum::numeric / d.rating_count, 1) END AS rating,
@@ -179,21 +182,6 @@ async function lockFreeVehicle(c, vehicleId, forDriverId) {
   return v;
 }
 
-const FILE_TYPES = {
-  'image/jpeg': (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
-  'image/png': (b) => b.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])),
-  'application/pdf': (b) => b.subarray(0, 4).toString('latin1') === '%PDF',
-};
-const rawFile = express.raw({ type: Object.keys(FILE_TYPES), limit: '3mb' });
-
-// Validates an uploaded document (the raw file body) and returns { mime, body }.
-function uploadedFile(req) {
-  const mime = (req.headers['content-type'] || '').split(';')[0].trim();
-  const body = req.body;
-  if (!FILE_TYPES[mime] || !Buffer.isBuffer(body) || !body.length) throw new HttpError(400, 'Send a JPG, PNG or PDF file');
-  if (!FILE_TYPES[mime](body)) throw new HttpError(400, 'The file content does not match its type');
-  return { mime, body };
-}
 const kindParam = (req, kinds, what) => {
   if (!kinds.includes(req.params.kind)) throw new HttpError(400, `${what} document must be one of: ${kinds.join(', ')}`);
   return req.params.kind;
@@ -369,13 +357,23 @@ router.patch('/drivers/:id', async (req, res) => {
   if (b.approved === false) sets.push(`status = CASE WHEN status = 'busy' THEN status ELSE 'offline' END`);
   if (b.approved === true) {
     p.push(req.user.id);
-    sets.push('approved_at = now()', `approved_by = $${p.length}`);
+    sets.push('approved_at = now()', `approved_by = $${p.length}`, 'rejected_at = NULL', 'reject_reason = NULL');
   }
   try {
     await db.tx(async (c) => {
-      const cur = (await c.query('SELECT vehicle_id, status, approved FROM drivers WHERE user_id = $1 FOR UPDATE', [id])).rows[0];
+      const cur = (await c.query('SELECT vehicle_id, status, approved, approved_at FROM drivers WHERE user_id = $1 FOR UPDATE', [id])).rows[0];
       if (!cur) throw new HttpError(404, 'Driver not found');
       if (b.name) await c.query(`UPDATE users SET name = $2 WHERE id = $1 AND role = 'driver'`, [id, b.name]);
+
+      // The first review: turn a new driver down. Someone who was approved before is suspended instead.
+      if (b.rejected === true) {
+        if (cur.approved || cur.approved_at) throw new HttpError(409, 'This driver was approved before. Use Suspend instead of Reject.');
+        await c.query(
+          `UPDATE drivers SET rejected_at = now(), reject_reason = $2, approved = FALSE, status = 'offline' WHERE user_id = $1`,
+          [id, b.rejectReason || null]
+        );
+        await logDriver(c, id, req.user.id, 'rejected', b.rejectReason);
+      }
 
       // Moving the driver to another company vehicle.
       let vehicleChanged = false;

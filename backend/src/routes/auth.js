@@ -6,6 +6,7 @@ const { sendOtp, checkOtp } = require('../services/otp');
 const { HttpError, camelize } = require('../utils');
 const { z, phone } = require('./schemas');
 const push = require('../services/push');
+const rt = require('../realtime');
 
 const router = express.Router();
 
@@ -14,6 +15,7 @@ async function profile(user) {
   if (user.role === 'driver') {
     const { rows } = await db.query(
       `SELECT vehicle_type, vehicle_number, vehicle_model, seats, approved, status,
+              (rejected_at IS NOT NULL AND NOT approved) AS rejected, reject_reason, submitted_at,
               CASE WHEN rating_count > 0 THEN ROUND(rating_sum::numeric / rating_count, 1) END AS rating
        FROM drivers WHERE user_id = $1`,
       [user.id]
@@ -31,11 +33,38 @@ router.post('/auth/send-otp', async (req, res) => {
 
 router.post('/auth/verify-otp', async (req, res) => {
   const body = z
-    .object({ phone, otp: z.string().regex(/^\d{6}$/, 'Enter the 6-digit OTP'), name: z.string().trim().max(80).optional() })
+    .object({
+      phone,
+      otp: z.string().regex(/^\d{6}$/, 'Enter the 6-digit OTP'),
+      name: z.string().trim().max(80).optional(),
+      app: z.enum(['customer', 'driver']).optional(),
+      register: z.boolean().optional(), // driver app: a new driver applying (needs a name)
+    })
     .parse(req.body);
   await checkOtp(body.phone, body.otp);
 
   let { rows } = await db.query('SELECT * FROM users WHERE phone = $1', [body.phone]);
+  // A new driver applies from the driver app. This only creates the application: they cannot go online
+  // until the manager has allocated a vehicle and approved them.
+  if (body.app === 'driver' && body.register && !rows[0]) {
+    if (!body.name || body.name.length < 2) throw new HttpError(400, 'Enter your name to register');
+    const created = await db.tx(async (c) => {
+      const u = (await c.query(`INSERT INTO users (phone, name, role) VALUES ($1, $2, 'driver') RETURNING *`, [body.phone, body.name])).rows[0];
+      await c.query('INSERT INTO drivers (user_id) VALUES ($1)', [u.id]);
+      await c.query(`INSERT INTO driver_events (driver_id, action, note) VALUES ($1, 'applied', 'Registered in the driver app')`, [u.id]);
+      return u;
+    });
+    rows = [created];
+    rt.toAdmins('driver:applied', { driverId: created.id, name: created.name, resubmitted: false });
+  }
+  // The customer and driver apps are separate. Each one only lets its own kind of account in,
+  // and the driver app never creates an account (drivers are added by the office).
+  if (body.app === 'driver' && rows[0]?.role !== 'driver') {
+    throw new HttpError(403, 'This number is not registered as a driver. Please call the office.');
+  }
+  if (body.app === 'customer' && rows[0] && rows[0].role !== 'customer') {
+    throw new HttpError(403, 'This number belongs to a driver or office account. Please use the Sri Shanmuga Driver app.');
+  }
   if (!rows[0]) {
     rows = (
       await db.query(`INSERT INTO users (phone, name, role) VALUES ($1, $2, 'customer') RETURNING *`, [body.phone, body.name || null])

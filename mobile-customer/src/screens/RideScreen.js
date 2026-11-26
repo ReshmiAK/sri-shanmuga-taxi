@@ -8,6 +8,7 @@ import { useRoutePath } from '../useRoutePath';
 import { API_URL, OFFICE_PHONE, SERVICE_CENTER } from '../config';
 import { C, inr } from '../theme';
 import { Button, Card, Muted, Plate } from '../components/ui';
+import { DriverSuggestions } from '../components/DriverSuggestions';
 
 const call = (n) => Linking.openURL(`tel:${n}`);
 
@@ -18,7 +19,8 @@ export function RideScreen() {
   const mapRef = useRef(null);
   const [stars, setStars] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [slow, setSlow] = useState(false); // waiting a while for a driver
+  const [slow, setSlow] = useState(false); // waiting a long while for a driver
+  const [showDrivers, setShowDrivers] = useState(false); // waiting a little while: offer a choice of drivers
   const [sharing, setSharing] = useState(false); // a family link is switched on for this ride
 
   const live = driverPos && driverPos.rideId === ride.id ? { latitude: driverPos.lat, longitude: driverPos.lng } : null;
@@ -26,9 +28,17 @@ export function RideScreen() {
   const driverAt = live || known;
 
   useEffect(() => {
-    if (ride.status !== 'requested') return setSlow(false);
-    const id = setTimeout(() => setSlow(true), 60000);
-    return () => clearTimeout(id);
+    if (ride.status !== 'requested') {
+      setSlow(false);
+      setShowDrivers(false);
+      return undefined;
+    }
+    const early = setTimeout(() => setShowDrivers(true), 15000);
+    const late = setTimeout(() => setSlow(true), 60000);
+    return () => {
+      clearTimeout(early);
+      clearTimeout(late);
+    };
   }, [ride.status, ride.id]);
 
   // Keep pickup, drop and driver in view.
@@ -156,6 +166,7 @@ export function RideScreen() {
               <Muted style={{ flex: 1 }}>{t('findingHelp')}</Muted>
             </View>
           )}
+          {ride.status === 'requested' && showDrivers && <DriverSuggestions ride={ride} />}
           {ride.status === 'requested' && slow && <Button kind="plate" title={t('callOffice')} onPress={() => call(OFFICE_PHONE)} style={{ marginTop: 12 }} />}
 
           {hasDriver && (

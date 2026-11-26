@@ -627,8 +627,98 @@ const stopScheduler = () => {
   for (const id of [...offers.keys()]) stopOffer(id);
 };
 
+/* --------------------------------------------------- customer picks a driver */
+
+// While a ride is still looking for a driver, the customer can see who is free nearby and ask one of
+// them directly. Only what a customer needs to choose is shown: first name, vehicle, rating, trips,
+// how far away they are and the fare for that vehicle. Never a phone number or the full name.
+const SUGGEST_RADIUS_KM = 15;
+
+async function suggestDrivers(rideId, customerId) {
+  const ride = await getRide(rideId);
+  if (!ride || ride.customer_id !== customerId) throw new HttpError(404, 'Ride not found');
+  if (ride.status !== 'requested') return [];
+
+  const { rows } = await db.query(
+    `SELECT d.user_id, u.name, d.lat, d.lng, d.vehicle_type, d.vehicle_model, d.seats,
+            CASE WHEN d.rating_count > 0 THEN ROUND(d.rating_sum::numeric / d.rating_count, 1) END AS rating,
+            d.rating_count,
+            (SELECT COUNT(*)::int FROM rides x WHERE x.driver_id = d.user_id AND x.status = 'completed') AS trips,
+            EXISTS (SELECT 1 FROM driver_documents p WHERE p.driver_id = d.user_id AND p.kind = 'photo') AS has_photo
+     FROM drivers d JOIN users u ON u.id = d.user_id
+     WHERE d.approved AND d.status = 'online' AND d.lat IS NOT NULL AND d.last_seen > now() - interval '2 minutes'`
+  );
+  const rules = new Map((await db.query('SELECT * FROM fare_rules')).rows.map((r) => [r.vehicle_type, r]));
+  const pickup = { lat: ride.pickup_lat, lng: ride.pickup_lng };
+
+  return rows
+    .filter((d) => ride.vehicle_type === 'any' || d.vehicle_type === ride.vehicle_type)
+    .filter((d) => !isHeld(d.user_id, rideId))
+    .map((d) => ({ d, km: haversineKm(d, pickup) }))
+    .filter(({ km }) => km <= SUGGEST_RADIUS_KM)
+    .sort((a, b) => a.km - b.km)
+    .slice(0, 10)
+    .map(({ d, km }) => {
+      const rule = rules.get(d.vehicle_type);
+      const fare = rule
+        ? computeFare(rule, {
+            distanceKm: Number(ride.distance_km), tripType: ride.trip_type, roundTrip: ride.round_trip,
+            days: ride.days, when: ride.scheduled_at || ride.created_at,
+          }).fare
+        : Number(ride.fare_estimate);
+      return {
+        id: d.user_id,
+        firstName: String(d.name || 'Driver').trim().split(/\s+/)[0],
+        vehicleType: d.vehicle_type,
+        vehicleLabel: rule?.label || d.vehicle_type,
+        vehicleModel: d.vehicle_model,
+        seats: d.seats,
+        rating: d.rating == null ? null : Number(d.rating),
+        ratingCount: d.rating_count,
+        trips: d.trips,
+        hasPhoto: d.has_photo,
+        km: round1(km),
+        etaMin: Math.max(1, Math.round((km / 30) * 60)),
+        fare,
+      };
+    });
+}
+
+// Offers the waiting ride to the driver the customer chose, and only to them, for the usual time.
+// If they say no or do not answer, normal dispatch carries on without them.
+async function requestDriver(rideId, customerId, driverId) {
+  const pick = (await suggestDrivers(rideId, customerId)).find((d) => d.id === driverId);
+  if (!pick) throw new HttpError(409, 'That driver is no longer available. Please choose another.');
+
+  const outcome = await claimExclusively(async () => {
+    if (isHeld(driverId, rideId)) return { held: true };
+    const ride = await getRide(rideId);
+    if (!ride || ride.status !== 'requested') return { gone: true };
+    const prev = offers.get(rideId);
+    if (prev) for (const id of prev.driverIds) if (id !== driverId) rt.toUser(id, 'ride:offer_expired', { rideId });
+    const tried = new Set(prev ? prev.tried : []);
+    tried.add(driverId);
+    stopOffer(rideId);
+    offers.set(rideId, {
+      phase: 'priority', driverIds: new Set([driverId]), tried, timer: null, waits: 0,
+      expiresAt: Date.now() + cfg.offerTimeoutSec * 1000,
+    });
+    return { ride };
+  });
+  if (outcome.held) throw new HttpError(409, 'That driver just got another request. Please choose someone else.');
+  if (outcome.gone) throw new HttpError(409, 'This ride is no longer waiting for a driver');
+
+  offerTo([{ id: driverId, km: pick.km }], outcome.ride, rideId, cfg.offerTimeoutSec);
+  const st = offers.get(rideId);
+  st.timer = setTimeout(() => {
+    rt.toUser(driverId, 'ride:offer_expired', { rideId });
+    dispatch(rideId, [...st.tried]).catch((e) => console.error('dispatch', e.message));
+  }, cfg.offerTimeoutSec * 1000);
+  return { ok: true, driverId, expiresInSec: cfg.offerTimeoutSec };
+}
+
 module.exports = {
   ACTIVE, SELECT, getRide, present, broadcast, findOrCreateCustomer, createRide,
   acceptOffer, currentOffer, rejectOffer, assignDriver, markArrived, startRide, completeRide,
-  cancelRide, rateRide, startScheduler, stopScheduler, tick,
+  cancelRide, rateRide, startScheduler, stopScheduler, tick, suggestDrivers, requestDriver,
 };

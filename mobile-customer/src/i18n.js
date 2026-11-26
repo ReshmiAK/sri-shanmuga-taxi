@@ -14,6 +14,8 @@ const en = {
   yourNameHelp: 'Drivers will see this name.',
   continue: 'Continue',
   whereTo: 'Where to?',
+  changePickup: 'Change',
+  searchPickup: 'Type a pickup place or landmark',
   pickup: 'Pickup',
   drop: 'Drop',
   popular: 'Popular trips',
@@ -43,6 +45,13 @@ const en = {
   driverOnWay: 'Your driver is on the way',
   etaMin: 'About {n} min away',
   minAway: '{n} min away',
+  availableDrivers: 'Drivers available near you',
+  chooseDriverHelp: 'Taking a while? Choose a driver to ask them directly.',
+  requestDriver: 'Request',
+  requested: 'Requested',
+  driverAsked: 'Asked {name}. Waiting for the reply ({n}s)…',
+  tripsDone: '{n} trips',
+  seatsN: '{n} seats',
   cabLabel: 'Cab',
   confirmRide: 'Confirm ride',
   meetPickup: 'Meet your driver at the pickup point',
@@ -120,7 +129,7 @@ const en = {
   earnings: 'Earnings',
   customer: 'Customer',
   fare: 'Fare',
-  adminNote: 'Dispatcher accounts use the web panel on a computer.',
+  wrongApp: 'This is the customer app. Drivers and office staff, please use the Sri Shanmuga Driver app.',
 };
 
 const ta = {
@@ -138,6 +147,8 @@ const ta = {
   yourNameHelp: 'ஓட்டுநருக்கு இந்தப் பெயர் தெரியும்.',
   continue: 'தொடரவும்',
   whereTo: 'எங்கே செல்ல வேண்டும்?',
+  changePickup: 'மாற்று',
+  searchPickup: 'ஏறும் இடம் அல்லது அடையாளத்தை உள்ளிடவும்',
   pickup: 'ஏறும் இடம்',
   drop: 'இறங்கும் இடம்',
   popular: 'பிரபலமான பயணங்கள்',
@@ -167,6 +178,13 @@ const ta = {
   driverOnWay: 'ஓட்டுநர் வந்து கொண்டிருக்கிறார்',
   etaMin: 'சுமார் {n} நிமிடத்தில் வருவார்',
   minAway: '{n} நிமிடத்தில் வரும்',
+  availableDrivers: 'உங்கள் அருகிலுள்ள ஓட்டுநர்கள்',
+  chooseDriverHelp: 'தாமதமாகிறதா? ஒரு ஓட்டுநரை நேரடியாகத் தேர்ந்தெடுங்கள்.',
+  requestDriver: 'கேள்',
+  requested: 'கேட்டாகிவிட்டது',
+  driverAsked: '{name} அவர்களிடம் கேட்கப்பட்டது. பதிலுக்காகக் காத்திருக்கிறது ({n}வி)…',
+  tripsDone: '{n} பயணங்கள்',
+  seatsN: '{n} இருக்கைகள்',
   cabLabel: 'கார்',
   confirmRide: 'பயணத்தை உறுதி செய்',
   meetPickup: 'ஏறும் இடத்தில் ஓட்டுநரைச் சந்திக்கவும்',
@@ -244,7 +262,7 @@ const ta = {
   earnings: 'வருமானம்',
   customer: 'வாடிக்கையாளர்',
   fare: 'கட்டணம்',
-  adminNote: 'டிஸ்பேட்சர் கணக்குகள் கணினியில் வலைப் பேனலைப் பயன்படுத்தவும்.',
+  wrongApp: 'இது வாடிக்கையாளர் செயலி. ஓட்டுநர்கள் மற்றும் அலுவலக ஊழியர்கள் ஸ்ரீ சண்முகா டிரைவர் செயலியைப் பயன்படுத்தவும்.',
 };
 
 export const STRINGS = { en, ta };

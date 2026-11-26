@@ -63,7 +63,9 @@ const driverFields = {
 
 // A driver is always created with a free company vehicle (vehicleId) and can later be moved to another.
 const newDriver = z.object({ phone, ...driverFields, vehicleId: z.number().int().positive() });
-const patchDriver = z.object({ ...driverFields, vehicleId: z.number().int().positive(), approved: z.boolean() }).partial();
+const patchDriver = z
+  .object({ ...driverFields, vehicleId: z.number().int().positive(), approved: z.boolean(), rejected: z.boolean(), rejectReason: z.string().trim().max(200) })
+  .partial();
 
 const vehicleFields = {
   vehicleType: z.string().trim().min(1).max(30),

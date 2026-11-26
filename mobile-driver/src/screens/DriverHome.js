@@ -8,6 +8,7 @@ import { useSession } from '../session';
 import { C, inr, stamp } from '../theme';
 import { Button, Card, Field, Muted, Plate, Seg } from '../components/ui';
 import { startTracking, stopTracking } from '../tracking';
+import { Application } from './Application';
 import { OFFICE_PHONE } from '../config';
 
 const call = (n) => Linking.openURL(`tel:${n}`);
@@ -136,13 +137,7 @@ export function DriverHome() {
         {!ride && <Button kind={online ? 'ghost' : 'plate'} title={online ? t('goOffline') : t('goOnline')} onPress={toggle} busy={busy} disabled={notApproved} />}
       </View>
 
-      {notApproved && (
-        <Card style={s.pending}>
-          <Text style={s.pendingTitle}>{t('pendingApproval')}</Text>
-          <Muted>{t('pendingApprovalHelp')}</Muted>
-          <Button kind="plate" title={t('callOffice')} onPress={() => call(OFFICE_PHONE)} style={{ marginTop: 10 }} />
-        </Card>
-      )}
+      {notApproved && <Application />}
 
       {offer && <OfferPopup offer={offer} secondsLeft={secondsLeft} onAccept={() => respond('accept')} onReject={() => respond('reject')} />}
 

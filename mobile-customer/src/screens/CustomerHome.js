@@ -6,7 +6,7 @@ import * as Location from 'expo-location';
 import { api } from '../api';
 import { useSession } from '../session';
 import { useRoutePath } from '../useRoutePath';
-import { POPULAR, SERVICE_CENTER } from '../config';
+import { POPULAR, SERVICE_CENTER, inServiceArea } from '../config';
 import { C, inr } from '../theme';
 import { Button, Chip, Muted, Seg } from '../components/ui';
 
@@ -42,6 +42,10 @@ export function CustomerHome() {
   const [searching, setSearching] = useState(false);
   const [drop, setDrop] = useState(null);
   const [places, setPlaces] = useState([]); // saved places: { label, address, lat, lng }
+  const [editingPickup, setEditingPickup] = useState(false); // typing a pickup place instead of dragging the map
+  const [pickupQuery, setPickupQuery] = useState('');
+  const [pickupResults, setPickupResults] = useState(null);
+  const pickedRef = useRef(null); // a pickup chosen from search keeps its name while the map settles on it
 
   const [tripType, setTripType] = useState('local');
   const [roundTrip, setRoundTrip] = useState(false);
@@ -59,7 +63,9 @@ export function CustomerHome() {
       const perm = await Location.requestForegroundPermissionsAsync();
       if (perm.status !== 'granted') return;
       const p = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      mapRef.current?.flyTo(p.coords.latitude, p.coords.longitude, 16);
+      const { latitude, longitude } = p.coords;
+      if (inServiceArea(latitude, longitude)) mapRef.current?.flyTo(latitude, longitude, 16);
+      else mapRef.current?.flyTo(SERVICE_CENTER.latitude, SERVICE_CENTER.longitude, 15); // outside Tamil Nadu: stay on Dharmapuri
     } catch {}
   }, []);
   useEffect(() => {
@@ -135,9 +141,47 @@ export function CustomerHome() {
       if (seq !== geoSeq.current) return;
       try {
         const a = await api.get(`/places/reverse?lat=${lat}&lng=${lng}`);
-        if (seq === geoSeq.current) setPickup({ lat, lng, address: a.address });
+        const kept = pickedRef.current;
+        if (seq === geoSeq.current) setPickup({ lat, lng, address: kept && Date.now() < kept.until ? kept.address : a.address });
       } catch {}
     }, 700);
+  }
+
+  // Search for a pickup place as the customer types in the pickup box.
+  useEffect(() => {
+    const q = pickupQuery.trim();
+    if (!editingPickup || q.length < 3) {
+      setPickupResults(null);
+      return undefined;
+    }
+    let stale = false;
+    const id = setTimeout(async () => {
+      try {
+        const r = await api.get(`/places/search?q=${encodeURIComponent(q)}`);
+        if (!stale) setPickupResults(r);
+      } catch {
+        if (!stale) setPickupResults([]);
+      }
+    }, 350);
+    return () => {
+      stale = true;
+      clearTimeout(id);
+    };
+  }, [pickupQuery, editingPickup]);
+
+  function closePickupSearch() {
+    Keyboard.dismiss();
+    setEditingPickup(false);
+    setPickupQuery('');
+    setPickupResults(null);
+  }
+
+  function choosePickup(p) {
+    const address = p.address.toLowerCase().includes(p.name.toLowerCase()) ? p.address : `${p.name}, ${p.address}`;
+    pickedRef.current = { address, until: Date.now() + 3000 };
+    setPickup({ lat: p.lat, lng: p.lng, address });
+    mapRef.current?.flyTo(p.lat, p.lng, 16);
+    closePickupSearch();
   }
 
   // Search as the customer types.
@@ -277,13 +321,40 @@ export function CustomerHome() {
       )}
 
       {stage === 'home' ? (
-        <View style={[s.pickupCard, { top: insets.top + 10 }]}>
-          <View style={s.pickupDot} />
-          <View style={{ flex: 1 }}>
-            <Text style={s.pickupLabel}>{t('pickup')}</Text>
-            <Text numberOfLines={1} style={s.pickupText}>{pickup.address || '…'}</Text>
-          </View>
-        </View>
+        <>
+          <Pressable onPress={() => setEditingPickup(true)} style={[s.pickupCard, { top: insets.top + 10 }]} accessibilityLabel={t('changePickup')}>
+            <View style={s.pickupDot} />
+            <View style={{ flex: 1 }}>
+              <Text style={s.pickupLabel}>{t('pickup')}</Text>
+              {editingPickup ? (
+                <TextInput autoFocus value={pickupQuery} onChangeText={setPickupQuery} placeholder={t('searchPickup')} placeholderTextColor="#8A8A8A" style={s.pickupInput} returnKeyType="search" />
+              ) : (
+                <Text numberOfLines={1} style={s.pickupText}>{pickup.address || '…'}</Text>
+              )}
+            </View>
+            {editingPickup ? (
+              <Pressable onPress={closePickupSearch} hitSlop={12}><Text style={s.pickupClose}>✕</Text></Pressable>
+            ) : (
+              <Text style={s.pickupEdit}>{t('changePickup')}</Text>
+            )}
+          </Pressable>
+          {editingPickup && pickupResults ? (
+            <View style={[s.pickupResults, { top: insets.top + 10 + 66 }]}>
+              <ScrollView keyboardShouldPersistTaps="handled">
+                {pickupResults.length === 0 && <Muted style={{ padding: 10 }}>{t('noResults')}</Muted>}
+                {pickupResults.map((p, i) => (
+                  <Pressable key={i} onPress={() => choosePickup(p)} style={s.place}>
+                    <View style={s.placeIcon}><Text style={s.placeGlyph}>📍</Text></View>
+                    <View style={{ flex: 1 }}>
+                      <Text numberOfLines={1} style={s.placeName}>{p.name}</Text>
+                      <Text numberOfLines={1} style={s.placeAddr}>{p.address}</Text>
+                    </View>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            </View>
+          ) : null}
+        </>
       ) : (
         <Pressable onPress={back} style={[s.roundBtn, { top: insets.top + 10, left: 12 }]} accessibilityLabel={t('back')}>
           <Text style={s.backArrow}>←</Text>
@@ -448,6 +519,10 @@ const s = StyleSheet.create({
   pickupDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: C.green },
   pickupLabel: { fontSize: 12, color: C.muted, fontWeight: '600' },
   pickupText: { fontSize: 15, fontWeight: '700', color: C.ink },
+  pickupInput: { fontSize: 15, fontWeight: '700', color: C.ink, padding: 0, minHeight: 22 },
+  pickupEdit: { fontSize: 13, fontWeight: '800', color: C.focus },
+  pickupClose: { fontSize: 18, fontWeight: '800', color: C.muted },
+  pickupResults: { position: 'absolute', left: 12, right: 12, maxHeight: 300, backgroundColor: '#fff', borderRadius: 14, padding: 8, ...SHADOW },
   roundBtn: { position: 'absolute', width: 48, height: 48, borderRadius: 24, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', ...SHADOW },
   backArrow: { fontSize: 24, color: C.ink, marginTop: -2 },
   locDot: { width: 20, height: 20, borderRadius: 10, borderWidth: 5, borderColor: C.focus },

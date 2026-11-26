@@ -5,6 +5,10 @@ export const OFFICE_PHONE = process.env.EXPO_PUBLIC_OFFICE_PHONE || 'REPLACE-WIT
 // Map opens here until the phone reports its own location (Dharmapuri town centre).
 export const SERVICE_CENTER = { latitude: 12.1277, longitude: 78.1579 };
 
+// The service area is Tamil Nadu. A phone whose GPS is somewhere else (an emulator, or a trip abroad)
+// starts the map on Dharmapuri instead of flying away to it.
+export const inServiceArea = (lat, lng) => lat >= 7.9 && lat <= 13.7 && lng >= 76.1 && lng <= 80.5;
+
 // One-tap destinations. City-centre coordinates; customers can search for anything else.
 export const POPULAR = [
   { name: 'Salem', lat: 11.6643, lng: 78.146 },

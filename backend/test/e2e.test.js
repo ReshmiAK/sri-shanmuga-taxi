@@ -748,3 +748,205 @@ test('a driver who cancels too many assigned rides in a day is suspended', async
   await ok('PATCH', `/api/admin/drivers/${d.id}`, { approved: true }, admin.token);
   await ok('POST', '/api/driver/status', { online: true, lat: 12.13, lng: 78.16 }, driver.token);
 });
+
+test('the customer and driver apps only let their own kind of account in', async () => {
+  const admin = await ok('POST', '/api/auth/admin-login', { phone: '9000000001', password: 'admin-pass-1' });
+  const login = async (phone, app) => {
+    const { devOtp } = await ok('POST', '/api/auth/send-otp', { phone });
+    return api('POST', '/api/auth/verify-otp', { phone, otp: devOtp, app });
+  };
+
+  // An unknown number cannot become a driver, and is not created as a customer by the driver app.
+  const stranger = await login('9000000771', 'driver');
+  assert.equal(stranger.status, 403);
+  assert.match(stranger.body.error, /not registered as a driver/);
+  const { rows } = await db.query(`SELECT 1 FROM users WHERE phone = '9000000771'`);
+  assert.equal(rows.length, 0);
+
+  // A customer number is refused by the driver app but works in the customer app.
+  assert.equal((await login('9000000772', 'customer')).status, 200);
+  assert.equal((await login('9000000772', 'driver')).status, 403);
+
+  // A driver number works in the driver app and is refused by the customer app.
+  const d = await addApprovedDriver(admin, { phone: '9000000773', name: 'App Split Driver', vehicleType: 'sedan', vehicleNumber: 'TN29SP0001' });
+  assert.equal((await login(String(d.phone), 'driver')).status, 200);
+  const wrongApp = await login(String(d.phone), 'customer');
+  assert.equal(wrongApp.status, 403);
+  assert.match(wrongApp.body.error, /Driver app/);
+});
+
+test('only the admin makes the first approve or reject decision on a new driver', async () => {
+  const admin = await ok('POST', '/api/auth/admin-login', { phone: '9000000001', password: 'admin-pass-1' });
+  const v = await addVehicle(admin, { vehicleType: 'sedan', vehicleNumber: 'TN29RJ0001' });
+  const d = await ok('POST', '/api/admin/drivers', { phone: '9000000781', name: 'New Applicant', vehicleId: v.id }, admin.token);
+  assert.equal(d.reviewStatus, 'pending');
+  const driver = await loginWithOtp('9000000781');
+
+  // Neither a driver nor a customer can decide anything.
+  assert.equal((await api('PATCH', `/api/admin/drivers/${d.id}`, { approved: true }, driver.token)).status, 403);
+  assert.equal((await api('PATCH', `/api/admin/drivers/${d.id}`, { rejected: true }, driver.token)).status, 403);
+
+  // The first review: the admin rejects with a reason.
+  const rejected = await ok('PATCH', `/api/admin/drivers/${d.id}`, { rejected: true, rejectReason: 'Licence photo is not clear' }, admin.token);
+  assert.equal(rejected.reviewStatus, 'rejected');
+  assert.equal(rejected.approved, false);
+  assert.equal(rejected.rejectReason, 'Licence photo is not clear');
+  const me = await ok('GET', '/api/me', null, driver.token);
+  assert.equal(me.driver.rejected, true);
+  assert.equal(me.driver.rejectReason, 'Licence photo is not clear');
+  const online = await api('POST', '/api/driver/status', { online: true }, driver.token);
+  assert.equal(online.status, 403);
+  assert.match(online.body.error, /not accepted/);
+  const events = await ok('GET', `/api/admin/drivers/${d.id}/events`, null, admin.token);
+  assert.equal(events[0].action, 'rejected');
+
+  // The admin can change their mind: approving clears the rejection once everything is in order.
+  for (const kind of ['rc', 'insurance']) assert.equal((await uploadVehicleDoc(v.id, kind, admin.token)).status, 200);
+  for (const kind of ['photo', 'licence']) assert.equal((await uploadDoc(d.id, kind, admin.token)).status, 200);
+  const approved = await ok('PATCH', `/api/admin/drivers/${d.id}`, { approved: true, licenceNo: DOC_FIELDS.licenceNo, licenceExpiry: DOC_FIELDS.licenceExpiry }, admin.token);
+  assert.equal(approved.reviewStatus, 'approved');
+  assert.equal(approved.rejectReason, null);
+
+  // Once approved, "reject" is no longer available: they are suspended instead.
+  const again = await api('PATCH', `/api/admin/drivers/${d.id}`, { rejected: true }, admin.token);
+  assert.equal(again.status, 409);
+  const suspended = await ok('PATCH', `/api/admin/drivers/${d.id}`, { approved: false }, admin.token);
+  assert.equal(suspended.reviewStatus, 'suspended');
+});
+
+test('a waiting customer can see free drivers nearby and ask one of them directly', async () => {
+  const admin = await ok('POST', '/api/auth/admin-login', { phone: '9000000001', password: 'admin-pass-1' });
+  const near = await addApprovedDriver(admin, { phone: '9000000791', name: 'Karthik Raj', vehicleType: 'sedan', vehicleNumber: 'TN29PK0001', vehicleModel: 'Dzire' });
+  const far = await addApprovedDriver(admin, { phone: '9000000792', name: 'Murugan Selvam', vehicleType: 'sedan', vehicleNumber: 'TN29PK0002', vehicleModel: 'Etios' });
+  const dNear = await loginWithOtp('9000000791');
+  const dFar = await loginWithOtp('9000000792');
+  await ok('POST', '/api/driver/status', { online: true, lat: 12.1285, lng: 78.158 }, dNear.token);
+  await ok('POST', '/api/driver/status', { online: true, lat: 12.15, lng: 78.17 }, dFar.token);
+  const farSocket = await connect(dFar.token);
+
+  const cust = await loginWithOtp('9000000793', 'Choosy Customer');
+  const other = await loginWithOtp('9000000794', 'Someone Else');
+  const ride = await ok('POST', '/api/rides', { pickup: PICKUP, drop: DROP }, cust.token);
+
+  // The list shows what is needed to choose, nearest first, and nothing private.
+  // (Drivers left online by earlier tests may appear too, so look only at the two created here.)
+  const all = await ok('GET', `/api/rides/${ride.id}/drivers`, null, cust.token);
+  const list = all.filter((d) => [near.id, far.id].includes(d.id));
+  assert.deepEqual(list.map((d) => d.id), [near.id, far.id]);
+  assert.deepEqual(all.map((d) => d.km), [...all.map((d) => d.km)].sort((x, y) => x - y), 'nearest first');
+  assert.equal(list[0].firstName, 'Karthik');
+  assert.equal(list[0].vehicleModel, 'Dzire');
+  assert.equal(list[0].hasPhoto, true);
+  assert.ok(list[0].fare > 0 && list[0].etaMin >= 1 && list[0].km < list[1].km);
+  for (const d of list) {
+    for (const secret of ['phone', 'name', 'vehicleNumber', 'lat', 'lng']) assert.equal(d[secret], undefined, `${secret} must not be shown`);
+  }
+
+  // Only the ride's own customer can see or use any of it.
+  assert.equal((await api('GET', `/api/rides/${ride.id}/drivers`, null, other.token)).status, 404);
+  assert.equal((await api('POST', `/api/rides/${ride.id}/request-driver`, { driverId: far.id }, other.token)).status, 404);
+  assert.equal((await api('GET', `/api/rides/${ride.id}/drivers`, null, dNear.token)).status, 403);
+
+  // The photo is served for a suggested driver, and for nobody else.
+  const photo = await fetch(`${base}/api/rides/${ride.id}/drivers/${far.id}/photo`, { headers: { Authorization: `Bearer ${cust.token}` } });
+  assert.equal(photo.status, 200);
+  assert.equal(photo.headers.get('content-type'), 'image/jpeg');
+  assert.equal((await fetch(`${base}/api/rides/${ride.id}/drivers/${far.id}/photo`, { headers: { Authorization: `Bearer ${other.token}` } })).status, 404);
+
+  // The customer picks the farther driver: only they are asked, and accepting gives them the ride.
+  const offered = waitFor(farSocket, 'ride:offer');
+  const req = await ok('POST', `/api/rides/${ride.id}/request-driver`, { driverId: far.id }, cust.token);
+  assert.equal(req.driverId, far.id);
+  assert.equal((await offered).ride.id, ride.id);
+  const accepted = await ok('POST', `/api/driver/rides/${ride.id}/accept`, {}, dFar.token);
+  assert.equal(accepted.status, 'assigned');
+  assert.equal(accepted.driverId, far.id);
+
+  // Once assigned the ride is no longer looking for a driver.
+  assert.deepEqual(await ok('GET', `/api/rides/${ride.id}/drivers`, null, cust.token), []);
+  assert.equal((await api('POST', `/api/rides/${ride.id}/request-driver`, { driverId: near.id }, cust.token)).status, 409);
+});
+
+test('a new driver registers in the app, uploads their own documents, and the manager decides', async () => {
+  const admin = await ok('POST', '/api/auth/admin-login', { phone: '9000000001', password: 'admin-pass-1' });
+  const adminSocket = await connect(admin.token);
+  const otpFor = async (phone) => (await ok('POST', '/api/auth/send-otp', { phone })).devOtp;
+  const verify = async (phone, extra = {}) => api('POST', '/api/auth/verify-otp', { phone, otp: await otpFor(phone), app: 'driver', ...extra });
+  const putDoc = (token, kind, body = JPEG) =>
+    fetch(`${base}/api/driver/documents/${kind}`, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg', Authorization: `Bearer ${token}` }, body });
+
+  // Without registering, an unknown number is still refused. Registering needs a name.
+  assert.equal((await verify('9000000811')).status, 403);
+  assert.equal((await verify('9000000811', { register: true })).status, 400);
+  const reg = await verify('9000000811', { register: true, name: 'Ravi Kumar' });
+  assert.equal(reg.status, 200);
+  assert.equal(reg.body.user.role, 'driver');
+  assert.equal(reg.body.user.driver.approved, false);
+  const token = reg.body.token;
+
+  // A customer's number cannot be turned into a driver by registering.
+  await loginWithOtp('9000000812', 'Just A Customer');
+  assert.equal((await verify('9000000812', { register: true, name: 'Nope' })).status, 403);
+
+  // The manager sees the applicant straight away, with no vehicle yet.
+  const listed = (await ok('GET', '/api/admin/drivers', null, admin.token)).find((d) => d.phone === '9000000811');
+  assert.equal(listed.reviewStatus, 'pending');
+  assert.equal(listed.vehicleId, null);
+  assert.equal(listed.submittedAt, null);
+
+  // Cannot send an incomplete application, and cannot go online.
+  const early = await api('POST', '/api/driver/application/submit', {}, token);
+  assert.equal(early.status, 409);
+  assert.match(early.body.error, /your photo/);
+  assert.equal((await api('POST', '/api/driver/status', { online: true }, token)).status, 403);
+
+  // Fill it in. Only the driver's own documents (photo, licence) can be uploaded here.
+  assert.equal((await putDoc(token, 'rc')).status, 400);
+  assert.equal((await putDoc(token, 'photo')).status, 200);
+  assert.equal((await putDoc(token, 'licence')).status, 200);
+  assert.equal((await api('PATCH', '/api/driver/application', { licenceNo: 'TN2920200001', licenceExpiry: '2001-01-01' }, token)).status, 200);
+  const expired = await api('POST', '/api/driver/application/submit', {}, token);
+  assert.equal(expired.status, 409);
+  assert.match(expired.body.error, /expired/);
+  await ok('PATCH', '/api/driver/application', { licenceNo: 'TN2920200001', licenceExpiry: '2099-12-31' }, token);
+
+  const told = waitFor(adminSocket, 'driver:applied');
+  const submitted = await ok('POST', '/api/driver/application/submit', {}, token);
+  assert.ok(submitted.submittedAt);
+  assert.deepEqual([...submitted.documents].sort(), ['licence', 'photo']);
+  assert.equal((await told).name, 'Ravi Kumar');
+
+  // The manager can open what the driver uploaded, allocates a company vehicle, then approves.
+  const d = (await ok('GET', '/api/admin/drivers', null, admin.token)).find((x) => x.phone === '9000000811');
+  assert.ok(d.submittedAt);
+  const seen = await fetch(`${base}/api/admin/drivers/${d.id}/documents/photo`, { headers: { Authorization: `Bearer ${admin.token}` } });
+  assert.equal(seen.status, 200);
+  const noVehicle = await api('PATCH', `/api/admin/drivers/${d.id}`, { approved: true }, admin.token);
+  assert.equal(noVehicle.status, 409);
+  assert.match(noVehicle.body.error, /vehicle/i);
+  const v = await addVehicle(admin, { vehicleType: 'sedan', vehicleNumber: 'TN29RG0001' });
+  for (const kind of ['rc', 'insurance']) assert.equal((await uploadVehicleDoc(v.id, kind, admin.token)).status, 200);
+  await ok('PATCH', `/api/admin/drivers/${d.id}`, { vehicleId: v.id }, admin.token);
+  const approved = await ok('PATCH', `/api/admin/drivers/${d.id}`, { approved: true }, admin.token);
+  assert.equal(approved.reviewStatus, 'approved');
+  await ok('POST', '/api/driver/status', { online: true, lat: 12.13, lng: 78.16 }, token);
+
+  // Once approved, the driver can no longer change their own documents or details.
+  assert.equal((await putDoc(token, 'photo')).status, 409);
+  assert.equal((await api('PATCH', '/api/driver/application', { licenceNo: 'TN2920200002', licenceExpiry: '2099-12-31' }, token)).status, 409);
+
+  // A rejected applicant can fix things and send the application again: they return to the pending list.
+  const reg2 = await verify('9000000813', { register: true, name: 'Second Applicant' });
+  const t2 = reg2.body.token;
+  assert.equal((await putDoc(t2, 'photo')).status, 200);
+  assert.equal((await putDoc(t2, 'licence')).status, 200);
+  await ok('PATCH', '/api/driver/application', { licenceNo: 'TN2920200003', licenceExpiry: '2099-12-31' }, t2);
+  await ok('POST', '/api/driver/application/submit', {}, t2);
+  const d2 = (await ok('GET', '/api/admin/drivers', null, admin.token)).find((x) => x.phone === '9000000813');
+  assert.equal((await ok('PATCH', `/api/admin/drivers/${d2.id}`, { rejected: true, rejectReason: 'Photo is blurred' }, admin.token)).reviewStatus, 'rejected');
+  assert.equal((await ok('GET', '/api/driver/application', null, t2)).rejectReason, 'Photo is blurred');
+  assert.equal((await putDoc(t2, 'photo')).status, 200);
+  const again = await ok('POST', '/api/driver/application/submit', {}, t2);
+  assert.equal(again.reviewStatus, 'pending');
+  assert.equal(again.rejectReason, null);
+});

@@ -91,15 +91,6 @@ export function Account() {
           <Muted>{user.phone}</Muted>
         </View>
       </View>
-      {user.driver ? (
-        <View style={s.vehicle}>
-          <View style={{ flex: 1 }}>
-            <Muted>{t('vehicle')}</Muted>
-            <Text style={s.model}>{user.driver.vehicleModel || user.driver.vehicleType}</Text>
-          </View>
-          <Plate>{user.driver.vehicleNumber}</Plate>
-        </View>
-      ) : null}
       <View>
         <Muted style={{ marginBottom: 8, fontWeight: '600' }}>{t('language')}</Muted>
         <Seg value={lang} onChange={setLang} options={[{ value: 'en', label: 'English' }, { value: 'ta', label: 'தமிழ்' }]} />
@@ -129,6 +120,4 @@ const s = StyleSheet.create({
   profile: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   avatar: { width: 60, height: 60, borderRadius: 30, backgroundColor: C.plate, alignItems: 'center', justifyContent: 'center' },
   avatarTxt: { fontSize: 26, fontWeight: '800', color: C.plateInk },
-  vehicle: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.fill, borderRadius: 16, padding: 14 },
-  model: { fontSize: 17, fontWeight: '800', color: C.ink, marginTop: 2 },
 });

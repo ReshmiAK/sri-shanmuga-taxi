@@ -5,6 +5,7 @@ let onUnauthorized = () => {};
 export const setToken = (t) => {
   token = t;
 };
+export const authHeader = () => (token ? { Authorization: `Bearer ${token}` } : {});
 export const setUnauthorizedHandler = (fn) => {
   onUnauthorized = fn;
 };
@@ -17,7 +18,7 @@ async function request(method, path, body) {
     res = await fetch(`${API_URL}/api${path}`, {
       method,
       signal: ctrl.signal,
-      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      headers: { 'Content-Type': 'application/json', ...authHeader() },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {

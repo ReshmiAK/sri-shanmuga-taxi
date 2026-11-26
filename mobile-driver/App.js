@@ -3,30 +3,23 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { SessionProvider, useSession } from './src/session';
-import { AskName, LoginScreen } from './src/screens/LoginScreen';
-import { CustomerHome } from './src/screens/CustomerHome';
-import { RideScreen } from './src/screens/RideScreen';
+import { LoginScreen } from './src/screens/LoginScreen';
 import { DriverHome, Earnings } from './src/screens/DriverHome';
-import { Account, Trips } from './src/screens/Account';
-import { Muted } from './src/components/ui';
+import { Account } from './src/screens/Account';
+import { AdminApp } from './src/admin/AdminApp';
+import { Button, Muted } from './src/components/ui';
 import { C } from './src/theme';
 
-function Shell() {
-  const { t, user, ride } = useSession();
+function DriverShell() {
+  const { t } = useSession();
   const insets = useSafeAreaInsets();
-  const isDriver = user.role === 'driver';
-  const [tab, setTab] = useState(isDriver ? 'drive' : 'book');
-
-  const tabs = isDriver
-    ? [['drive', t('drive')], ['earn', t('earnings')], ['account', t('account')]]
-    : [['book', t('book')], ['trips', t('trips')], ['account', t('account')]];
+  const [tab, setTab] = useState('drive');
+  const tabs = [['drive', t('drive')], ['earn', t('earnings')], ['account', t('account')]];
 
   let body;
-  if (tab === 'drive') body = <DriverHome />;
-  else if (tab === 'earn') body = <Earnings />;
-  else if (tab === 'trips') body = <Trips onRepeat={() => setTab('book')} />;
+  if (tab === 'earn') body = <Earnings />;
   else if (tab === 'account') body = <Account />;
-  else body = ride ? <RideScreen /> : <CustomerHome />;
+  else body = <DriverHome />;
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
@@ -45,7 +38,7 @@ function Shell() {
 }
 
 function Root() {
-  const { booting, user, t } = useSession();
+  const { booting, user, t, logout } = useSession();
   if (booting) {
     return (
       <View style={s.center}>
@@ -54,15 +47,15 @@ function Root() {
     );
   }
   if (!user) return <LoginScreen />;
-  if (user.role === 'admin') {
-    return (
-      <View style={s.center}>
-        <Muted style={{ color: '#fff', fontSize: 16, textAlign: 'center', padding: 24 }}>{t('adminNote')}</Muted>
-      </View>
-    );
-  }
-  if (user.role === 'customer' && !user.name) return <AskName />;
-  return <Shell />;
+  if (user.role === 'admin') return <AdminApp />;
+  if (user.role === 'driver') return <DriverShell />;
+  // A customer login saved on this phone before the apps were split.
+  return (
+    <View style={s.center}>
+      <Muted style={{ color: '#fff', fontSize: 16, textAlign: 'center', padding: 24 }}>{t('wrongApp')}</Muted>
+      <Button kind="plate" title={t('logout')} onPress={logout} />
+    </View>
+  );
 }
 
 export default function App() {

@@ -104,6 +104,14 @@ CREATE INDEX IF NOT EXISTS rides_status_idx   ON rides (status);
 ALTER TABLE drivers ALTER COLUMN approved SET DEFAULT FALSE;
 ALTER TABLE drivers ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
 ALTER TABLE drivers ADD COLUMN IF NOT EXISTS approved_by INT REFERENCES users(id);
+-- A driver the admin turned down at the first review. Cleared if the admin later approves them.
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS rejected_at TIMESTAMPTZ;
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS reject_reason TEXT;
+-- A driver can register in the app before the office has given them a vehicle, and says when the
+-- application (details and documents) is complete and ready to review.
+ALTER TABLE drivers ALTER COLUMN vehicle_type DROP NOT NULL;
+ALTER TABLE drivers ALTER COLUMN vehicle_number DROP NOT NULL;
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS submitted_at TIMESTAMPTZ;
 
 -- One file per document kind, kept in the database so pg_dump backs it up too.
 CREATE TABLE IF NOT EXISTS driver_documents (

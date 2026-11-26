@@ -1,14 +1,19 @@
 # Sri Shanmuga Call Taxi & Cars: booking and dispatch system
 
-Three parts that work together:
+Four parts that work together:
 
 | Part | Folder | What it is |
 |---|---|---|
 | Backend | `backend/` | Node.js, Express, PostgreSQL, Socket.IO. Bookings, fares, driver dispatch, OTP login, reports. |
-| Dispatcher panel | `backend/public/admin/` | Web page for the office PC. Take phone bookings, watch drivers on a map, assign rides, edit fares, see reports. Served by the backend at `/admin/`. |
-| Mobile app | `mobile/` | One Android app (Expo / React Native). Customers book and track rides. Drivers go online, accept rides and run trips. The app shows the right screens based on the phone number's role. English and Tamil. |
+| Customer app | `mobile-customer/` | Android app (Expo / React Native) for customers: book, track and rate rides, share a trip, saved places. English and Tamil. Package `in.shanmugataxi.app`. |
+| Driver app | `mobile-driver/` | Android app for drivers (go online, accept rides, run trips, earnings) **and for the office**: an admin login opens the dispatcher screens (Rides, Drivers, Vehicles, Fares, Reports, Customers, live driver map). Package `in.shanmugataxi.driver`. |
+| Dispatcher panel (web) | `backend/public/admin/` | The same office tools as a web page for the office PC, served by the backend at `/admin/`. Still works alongside the driver app's office screens. |
 
-Phone bookings keep working exactly as today: the dispatcher enters them in the panel and the driver gets the ride in the app.
+The two apps are separate projects with their own package names, so they are built, published and updated separately. They share the backend and the same look, and a few files (`api.js`, `theme.js`, `i18n.js`, `components/ui.js`) are copied in both, so change them in both places.
+
+Each app only lets its own accounts in. A driver's number is refused by the customer app, and a customer's number is refused by the driver app, which also never creates accounts. Office staff sign in to the driver app with **Office staff login** (phone and password, the same as the web panel). The office screens are in English.
+
+Phone bookings keep working exactly as today: the dispatcher enters them in the web panel or in the driver app's Rides tab, and the driver gets the ride in the app.
 
 ## How a ride works
 
@@ -48,24 +53,29 @@ Open `http://localhost:4000/admin/` and log in with `ADMIN_PHONE` / `ADMIN_PASSW
 3. **Drivers** tab: add each driver with their mobile number, give them a free vehicle, upload their photo and licence and press **Approve**. See "Adding vehicles and drivers" below.
 
 ```bash
-# 3. Mobile app
-cd mobile
+# 3. Mobile apps (each one on its own)
+cd mobile-customer     # or mobile-driver
 npm install
-cp .env.example .env   # set EXPO_PUBLIC_API_URL to your PC's address, e.g. http://192.168.1.10:4000
-npx expo start         # scan the QR code with Expo Go on an Android phone on the same Wi-Fi
+cp .env.example .env   # set EXPO_PUBLIC_API_URL: http://10.0.2.2:4000 for the Android emulator, or your PC's address, e.g. http://192.168.1.10:4000
+npx expo start         # scan the QR code with Expo Go on an Android phone on the same Wi-Fi, or press "a" for the emulator
 ```
 
-With `OTP_DEV_MODE=true` the app shows the OTP on screen instead of sending an SMS. Log in with a driver's number to see the driver screens and with any other number to see the customer screens.
+With `OTP_DEV_MODE=true` the apps show the OTP on screen instead of sending an SMS. Any new number works in the customer app. The driver app only accepts a driver that the office has added, or an office login (`ADMIN_PHONE` / `ADMIN_PASSWORD` under **Office staff login**).
 
 ## Adding vehicles and drivers
 
-This is a closed community. Nobody can sign up as a driver from the app, and **only the admin can add vehicles**. The company owns the vehicles, and a driver account only exists once a free vehicle is allocated to it.
+A driver gets in one of two ways, and **only the admin can add vehicles and approve or reject drivers**. The company owns the vehicles.
+
+**A. The driver registers in the driver app (self-registration).** In the driver app they tap **New driver? Register here**, enter their name and phone and confirm the OTP. The app then shows an application: they type their licence number and expiry date, upload their **photo** and **driving licence** (camera photo, gallery photo, or a PDF up to 3 MB), and tap **Send for review**. The manager is alerted and finds them under **Pending** in the Drivers tab. The manager then allocates a free company vehicle, uploads its RC and insurance, and presses **Approve** or **Reject**. A rejected driver sees the reason, can fix things and send again, and goes back to Pending. Until approved, a driver cannot go online or get rides, and once approved their own details are locked (changes go through the office).
+
+**B. The office adds the driver.** The steps below.
+
 
 1. Check the originals in person (licence, RC, insurance, and the driver's face against the photo).
 2. **Vehicles** tab, **Add a vehicle**: number, type, model, seats and the RC and insurance expiry dates. Upload the RC book and the insurance (JPG, PNG or PDF, up to 3 MB each). A vehicle can be used by one driver at a time.
 3. **Drivers** tab, **Add a driver**: name, mobile, one of the **free vehicles**, licence number and licence expiry. The driver is created **not approved**. They can log in, but they cannot go online or get rides.
 4. Upload the driver's photo and licence.
-5. Press **Approve**. The server refuses unless the driver has a vehicle, all four documents are uploaded (photo and licence on the driver, RC and insurance on the vehicle), the licence number is filled in, and nothing has expired.
+5. Press **Approve**, or **Reject** if the driver should not be taken on (with an optional reason the driver sees). Only the admin (the manager, signed in to the driver app's **Manager login** or the web panel) can do either. Reject is only for a driver who has never been approved; someone approved before is suspended instead, and a rejected driver can still be approved later. The server refuses unless the driver has a vehicle, all four documents are uploaded (photo and licence on the driver, RC and insurance on the vehicle), the licence number is filled in, and nothing has expired.
 6. To move a driver to another vehicle, edit the driver and choose a different free vehicle. The old vehicle becomes free. If the new vehicle is missing a document or one has expired, the driver is suspended until it is fixed. A driver on a trip cannot be moved.
 7. A vehicle that is in use cannot be retired. Move its driver first, then press **Retire**.
 8. If a licence, RC or insurance expires, the server suspends the driver automatically (within 30 seconds of midnight IST) and they go offline. Update the date after it is renewed and press Approve again.
@@ -95,18 +105,18 @@ Set `PUBLIC_URL` in `backend/.env` to your server's public address so the links 
 | Environment | Set `NODE_ENV=production`, a long random `JWT_SECRET`, and `OTP_DEV_MODE=false`. The server refuses to start in production otherwise. |
 | SMS OTP | Create a MSG91 account. Indian SMS needs DLT registration of your sender ID and OTP template, which takes a few days. Put `MSG91_AUTH_KEY` and `MSG91_TEMPLATE_ID` in `.env`. |
 | Maps | See below. |
-| Android build | `cd mobile && npm i -g eas-cli && eas build -p android --profile preview` gives an APK you can share directly. Use `--profile production` for the Play Store bundle. Change `android.package` in `mobile/app.config.js` first. It cannot be changed after publishing. |
+| Android build | In each app folder: `npm i -g eas-cli && eas build -p android --profile preview` gives an APK you can share directly. Use `--profile production` for the Play Store bundle. Change `android.package` in that app's `app.config.js` first. It cannot be changed after publishing. The driver app has no EAS project yet: run `eas init` in `mobile-driver` once, which adds its `projectId`. |
 
 ### Push notifications (Firebase)
 
 Push is what makes a ride offer ring on a driver's phone when the app is closed or the screen is locked. It is built and switched off until you do this once (about 15 minutes, free):
 
-1. **Decide the app's package name first.** It is `android.package` in `mobile/app.config.js` (now `in.shanmugataxi.app`). Firebase, the Play Store and the build all use it, and it cannot change after you publish. It does not have to be a domain you own.
+1. **Decide the package names first.** Each app has its own `android.package` in its `app.config.js` (customer `in.shanmugataxi.app`, driver `in.shanmugataxi.driver`). Firebase, the Play Store and the build all use them, and they cannot change after you publish. They do not have to be domains you own.
 2. **Create the project.** In the Firebase console (console.firebase.google.com) choose Add project. Turn off Google Analytics, you do not need it.
-3. **Add the Android app.** Project overview, Add app, Android. Type the package name exactly. Skip the SHA-1 and the other steps. Download **google-services.json** and save it as `mobile/google-services.json`.
+3. **Add both Android apps.** Project overview, Add app, Android, once for each package name, typed exactly. Skip the SHA-1 and the other steps. Download **google-services.json** (it lists both apps) and save the same file as `mobile-customer/google-services.json` and `mobile-driver/google-services.json`. An app whose package is not in the file is built without push instead of failing. **The current file only has the customer package, so the driver app has no push until you add its Android app and download the file again.** The driver app is the one that needs push most (ride offers while the phone is locked).
 4. **Get the server key.** Project settings, Service accounts, Generate new private key. Save the file somewhere safe on the server, for example `/etc/shanmuga/firebase.json`, and set `FIREBASE_SERVICE_ACCOUNT=/etc/shanmuga/firebase.json` in `backend/.env`.
 5. **Check both files.** In `backend` run `npm run check-push`. It confirms the key is valid, that both files belong to the same Firebase project, and that the package name matches the app.
-6. **Build the app**: `cd mobile && eas build -p android --profile preview`. For EAS, add google-services.json as a file secret and point `GOOGLE_SERVICES_JSON` at it. Push does not work in Expo Go.
+6. **Build the app**: `cd mobile-driver && eas build -p android --profile preview` (and the same in `mobile-customer`). For EAS, add google-services.json as a file secret and point `GOOGLE_SERVICES_JSON` at it. Push does not work in Expo Go.
 7. **Send a test.** Install the APK, log in on the phone, then on the server get its token: `psql taxi -c "SELECT token FROM push_tokens ORDER BY updated_at DESC LIMIT 1"`. Run `npm run check-push -- <that token>`. The phone should show "Push notifications are working" with the app closed.
 8. Restart the backend. Its log says "Push notifications: on".
 
@@ -135,8 +145,9 @@ Being straight about the gaps, in the order I would tackle them:
 3. **Tamil text** was written by me and should be read by a native speaker.
 4. **Fare rates are a starting estimate, not your real ones.** They're seeded from published Dharmapuri/Tamil Nadu call-taxi tariffs (Sep 2026), and the Fares tab now actually prices trips from them: a local trip is `base fare + per km beyond the base km, floored at the minimum fare, plus a night surcharge from 10pm to 5am`; an outstation trip is `per km, floored at a minimum km per day, plus a flat driver allowance per day`. Check them against a couple of current local operators and adjust before you rely on them for real money.
 5. **Single server only.** Ride offers are tracked in memory. Run one backend process. After a restart, waiting rides are offered again automatically.
-6. **Play Store requirements** you will need: the background-location declaration (Play Console asks why the app needs "all the time" location; the reason is that drivers must receive ride offers with the app closed, and you may have to upload a short video of the feature), a privacy policy URL, a location-permission explanation, and store listing assets. Replace the placeholder icons in `mobile/assets/` with your logo.
+6. **Play Store requirements** you will need for each app. Only the driver app asks for background ("all the time") location, so only it needs the Play Console background-location declaration (the reason is that drivers must receive ride offers with the app closed, and you may have to upload a short video of the feature). Both need a privacy policy URL, a location-permission explanation and store listing assets. Replace the placeholder icons in `mobile-customer/assets/` and `mobile-driver/assets/` with your logos (use a different icon for the driver app so the two are easy to tell apart).
 7. **Driver document checks** are done by a person. The app stores the files and blocks expired ones, but it does not read or verify the documents itself. Re-checking police verification once a year is up to you.
+8. **The split apps and the office screens are new and have only been checked by bundling the code and by the backend tests** (`npm test` covers the customer/driver sign-in rules). They have not yet been run on an emulator or phone, so expect small layout or flow fixes. The office screens in the driver app are English only, and documents can be uploaded as a camera photo, a gallery photo or a PDF/image file (up to 3 MB). A stored PDF opens in the phone's PDF app. **Known issue: uploading a document from the driver app (the new-driver application and the manager's document buttons) failed in the Expo Go emulator test.** The server received an empty request with no content type, so the photo or PDF never arrived. The backend upload routes themselves are covered by tests and work, so the fault is in how the app sends the file. Test it on a real build before relying on it.
 
 ## Handy facts
 

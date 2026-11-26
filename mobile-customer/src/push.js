@@ -2,11 +2,16 @@
 // while the app is closed or the screen is locked. Everything here is best effort: with no Firebase
 // setup (or in Expo Go) the app simply keeps using its live connection.
 import { Platform } from 'react-native';
-import * as Notifications from 'expo-notifications';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { api } from './api';
 
+// Expo Go no longer supports remote push, and merely loading expo-notifications there throws, so it is
+// loaded only in real builds. In Expo Go the app uses its live connection only.
+const inExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+const Notifications = inExpoGo ? null : require('expo-notifications');
+
 // While the app is open, offers already appear on screen through the live connection, so skip the banner.
-Notifications.setNotificationHandler({
+Notifications?.setNotificationHandler({
   handleNotification: async (n) => {
     const quiet = n.request.content.data?.type === 'offer';
     return { shouldShowBanner: !quiet, shouldShowList: !quiet, shouldPlaySound: !quiet, shouldSetBadge: false };
@@ -37,7 +42,7 @@ async function send(token) {
 
 // Asks for permission and registers this phone. Returns true when notifications are on.
 export async function registerPush() {
-  if (Platform.OS !== 'android') return false;
+  if (Platform.OS !== 'android' || inExpoGo) return false;
   try {
     await setUpChannels();
     let { status } = await Notifications.getPermissionsAsync();
@@ -53,6 +58,7 @@ export async function registerPush() {
 
 // Called on logout so the next person on this phone does not get the previous user's rides.
 export async function unregisterPush() {
+  if (inExpoGo) return;
   // Notifications already on screen belong to the user who is leaving.
   Notifications.dismissAllNotificationsAsync().catch(() => {});
   const token = currentToken;
@@ -65,6 +71,7 @@ export async function unregisterPush() {
 
 // Firebase can change the token at any time. onTap runs when the user taps a notification.
 export function watchPush(onTap) {
+  if (inExpoGo) return () => {};
   const a = Notifications.addPushTokenListener(({ data }) => send(data).catch(() => {}));
   const b = Notifications.addNotificationResponseReceivedListener(() => onTap());
   return () => {

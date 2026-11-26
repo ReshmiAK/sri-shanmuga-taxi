@@ -96,6 +96,26 @@ router.post('/rides/:id/unshare', requireAuth('customer'), async (req, res) => {
   res.json({ ok: true });
 });
 
+// Free drivers near a ride that is still looking for one, so a waiting customer can choose.
+router.get('/rides/:id/drivers', requireAuth('customer'), async (req, res) => {
+  res.json(await rides.suggestDrivers(idParam(req), req.user.id));
+});
+
+router.post('/rides/:id/request-driver', requireAuth('customer'), async (req, res) => {
+  const { driverId } = S.z.object({ driverId: S.z.number().int().positive() }).parse(req.body);
+  res.json(await rides.requestDriver(idParam(req), req.user.id, driverId));
+});
+
+// A suggested driver's photo, only while the customer is choosing between them.
+router.get('/rides/:id/drivers/:driverId/photo', requireAuth('customer'), async (req, res) => {
+  const driverId = Number(req.params.driverId);
+  const list = await rides.suggestDrivers(idParam(req), req.user.id);
+  if (!list.some((d) => d.id === driverId && d.hasPhoto)) throw new HttpError(404, 'No photo');
+  const { rows } = await db.query(`SELECT mime, data FROM driver_documents WHERE driver_id = $1 AND kind = 'photo'`, [driverId]);
+  if (!rows[0]) throw new HttpError(404, 'No photo');
+  res.set({ 'Content-Type': rows[0].mime, 'Cache-Control': 'private, max-age=300' }).send(rows[0].data);
+});
+
 router.post('/rides/:id/rate', requireAuth('customer'), async (req, res) => {
   const b = S.z
     .object({ rating: S.z.number().int().min(1).max(5), review: S.z.string().trim().max(300).optional() })

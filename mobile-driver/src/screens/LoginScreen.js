@@ -8,8 +8,12 @@ import { C } from '../theme';
 
 export function LoginScreen() {
   const { t, lang, setLang, login } = useSession();
+  const [staff, setStaff] = useState(false); // office staff sign in with a password, drivers with an OTP
   const [step, setStep] = useState('phone'); // phone | otp
+  const [password, setPassword] = useState('');
   const [phone, setPhone] = useState('');
+  const [registering, setRegistering] = useState(false); // a new driver applying
+  const [name, setName] = useState('');
   const [otp, setOtp] = useState('');
   const [busy, setBusy] = useState(false);
   const [wait, setWait] = useState(0);
@@ -37,7 +41,19 @@ export function LoginScreen() {
   async function verify() {
     setBusy(true);
     try {
-      const r = await api.post('/auth/verify-otp', { phone, otp });
+      const r = await api.post('/auth/verify-otp', { phone, otp, app: 'driver', ...(registering ? { register: true, name: name.trim() } : {}) });
+      await login(r.token, r.user);
+    } catch (e) {
+      Alert.alert('', e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function signIn() {
+    setBusy(true);
+    try {
+      const r = await api.post('/auth/admin-login', { phone, password });
       await login(r.token, r.user);
     } catch (e) {
       Alert.alert('', e.message);
@@ -60,10 +76,17 @@ export function LoginScreen() {
               <Chip label="English" on={lang === 'en'} onPress={() => setLang('en')} />
               <Chip label="தமிழ்" on={lang === 'ta'} onPress={() => setLang('ta')} />
             </View>
-            {step === 'phone' ? (
+            {staff ? (
               <>
                 <Field label={t('phone')} value={phone} onChangeText={setPhone} keyboardType="phone-pad" maxLength={13} placeholder="98765 43210" autoComplete="tel" />
-                <Button title={t('sendOtp')} onPress={sendOtp} busy={busy} disabled={phone.replace(/\D/g, '').length < 10} />
+                <Field label={t('password')} value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none" autoComplete="password" />
+                <Button title={t('signIn')} onPress={signIn} busy={busy} disabled={phone.replace(/\D/g, '').length < 10 || !password} />
+              </>
+            ) : step === 'phone' ? (
+              <>
+                {registering ? <Field label={t('fullName')} value={name} onChangeText={setName} maxLength={80} autoComplete="name" /> : null}
+                <Field label={t('phone')} value={phone} onChangeText={setPhone} keyboardType="phone-pad" maxLength={13} placeholder="98765 43210" autoComplete="tel" />
+                <Button title={t('sendOtp')} onPress={sendOtp} busy={busy} disabled={phone.replace(/\D/g, '').length < 10 || (registering && name.trim().length < 2)} />
               </>
             ) : (
               <>
@@ -78,32 +101,13 @@ export function LoginScreen() {
                 </View>
               </>
             )}
+            {!staff && step === 'phone' ? (
+              <Button kind="ghost" title={registering ? t('backToLogin') : t('registerLink')} onPress={() => setRegistering(!registering)} style={{ marginTop: 4 }} />
+            ) : null}
+            <Button kind="ghost" title={staff ? t('driverLogin') : t('staffLogin')} onPress={() => { setStaff(!staff); setStep('phone'); setOtp(''); setPassword(''); }} style={{ marginTop: 8 }} />
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
-    </SafeAreaView>
-  );
-}
-
-export function AskName() {
-  const { t, setUser } = useSession();
-  const [name, setName] = useState('');
-  const [busy, setBusy] = useState(false);
-  async function save() {
-    setBusy(true);
-    try {
-      setUser(await api.patch('/me', { name: name.trim() }));
-    } catch (e) {
-      Alert.alert('', e.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: C.bg, padding: 20, justifyContent: 'center' }}>
-      <Field label={t('yourName')} value={name} onChangeText={setName} autoFocus />
-      <Muted style={{ marginBottom: 16 }}>{t('yourNameHelp')}</Muted>
-      <Button title={t('continue')} onPress={save} busy={busy} disabled={name.trim().length < 2} />
     </SafeAreaView>
   );
 }
