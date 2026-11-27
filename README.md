@@ -116,6 +116,8 @@ Set `PUBLIC_URL` in `backend/.env` to your server's public address so the links 
 
 ## Put it live
 
+Step by step, with the nginx, pm2, backup and update files: **[deploy/DEPLOY.md](deploy/DEPLOY.md)**. The table below is the short version.
+
 | What | Notes |
 |---|---|
 | Server | A small VPS in India (for example a Mumbai region) runs everything. Use `pm2` to keep the backend running and nginx with a free Let's Encrypt certificate in front of it. Release builds of the app need `https://`. |

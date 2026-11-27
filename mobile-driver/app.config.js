@@ -2,6 +2,15 @@ const fs = require('fs');
 const googleServices = process.env.GOOGLE_SERVICES_JSON || './google-services.json';
 const PACKAGE = 'in.shanmugataxi.driver'; // change to your own before publishing; it cannot be changed later
 
+// A store build must talk to the real server over https. Refuse to build otherwise, so a release can never
+// ship pointing at an emulator or a placeholder address (set EXPO_PUBLIC_API_URL in eas.json, production profile).
+if (process.env.EAS_BUILD_PROFILE === 'production') {
+  const url = process.env.EXPO_PUBLIC_API_URL || '';
+  if (!/^https:\/\//.test(url) || /REPLACE|localhost|10\.0\.2\.2|192\.168\./.test(url)) {
+    throw new Error('Set EXPO_PUBLIC_API_URL to your real https server address in eas.json (production profile) before building for the store.');
+  }
+}
+
 // google-services.json can hold several Android apps. Use it only when it has one for this package.
 function hasFirebaseClient(file, pkg) {
   try {
