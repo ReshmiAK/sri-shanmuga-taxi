@@ -534,8 +534,10 @@ async function cancelRide(rideId, actor, reason) {
     return back;
   }
 
+  // Cancelling is for the customer, the driver and the dispatcher. The admin (manager) only watches.
+  if (actor.role === 'admin') throw new HttpError(403, 'The manager cannot cancel rides. Ask a dispatcher.');
   const cancellable =
-    actor.role === 'admin' ? ['scheduled', 'requested', 'assigned', 'arrived', 'started'] : ['scheduled', 'requested', 'assigned', 'arrived'];
+    actor.role === 'dispatcher' ? ['scheduled', 'requested', 'assigned', 'arrived', 'started'] : ['scheduled', 'requested', 'assigned', 'arrived'];
   if (actor.role === 'customer' && ride.customer_id !== actor.id) throw new HttpError(403, 'Not your ride');
 
   await db.tx(async (c) => {
@@ -559,7 +561,7 @@ async function cancelRide(rideId, actor, reason) {
         reason || { en: 'This ride was cancelled.', ta: 'இந்தப் பயணம் ரத்து செய்யப்பட்டது.' }, { rideId });
     }
   }
-  if (actor.role === 'admin') {
+  if (actor.role === 'dispatcher') {
     notify(ride.customer_id, { en: 'Ride cancelled', ta: 'பயணம் ரத்து செய்யப்பட்டது' },
       { en: 'Your ride was cancelled by the office.', ta: 'உங்கள் பயணத்தை அலுவலகம் ரத்து செய்தது.' }, { rideId });
   }

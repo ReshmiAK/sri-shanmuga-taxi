@@ -6,10 +6,19 @@ const { HttpError, camelize } = require('../utils');
 const fare = require('../services/fare');
 const rides = require('../services/rides');
 const S = require('./schemas');
+const bcrypt = require('bcryptjs');
 const { rawFile, uploadedFile } = require('./uploads');
 
 const router = express.Router();
-router.use(requireAuth('admin'));
+
+// Two office roles share these routes, each with its own job:
+//   admin      (the manager)    approves drivers, keeps the vehicles, fares and reports, manages dispatchers
+//   dispatcher                  takes phone bookings, assigns and cancels rides, fixes up finished trips
+// Both may look at the day: the dashboard, the rides, the drivers and the customers. Nothing here is
+// decided by the screens: the server refuses anything outside the caller's role.
+const asAdmin = requireAuth('admin');
+const asDispatcher = requireAuth('dispatcher');
+const asStaff = requireAuth('admin', 'dispatcher');
 
 const IST_DATE = (col) => `(${col} AT TIME ZONE 'Asia/Kolkata')::date`;
 const TODAY = `(now() AT TIME ZONE 'Asia/Kolkata')::date`;
@@ -23,7 +32,7 @@ const out = (ride) => rides.present(ride, 'admin');
 
 /* --------------------------------------------------------------- dashboard */
 
-router.get('/dashboard', async (_req, res) => {
+router.get('/dashboard', asStaff, async (_req, res) => {
   const { rows } = await db.query(`
     SELECT
       (SELECT COUNT(*) FROM rides WHERE status = 'requested') AS waiting,
@@ -39,13 +48,13 @@ router.get('/dashboard', async (_req, res) => {
 /* ------------------------------------------------------------------- rides */
 
 // Fare preview for the phone-booking form.
-router.post('/estimate', async (req, res) => {
+router.post('/estimate', asDispatcher, async (req, res) => {
   const b = S.estimate.parse(req.body);
   const q = await fare.quote({ ...b, when: b.scheduledAt ? new Date(b.scheduledAt) : new Date() });
   res.json({ distanceKm: q.route.distanceKm, durationMin: q.route.durationMin, routeSource: q.route.source, options: q.options });
 });
 
-router.get('/rides', async (req, res) => {
+router.get('/rides', asStaff, async (req, res) => {
   const q = S.z
     .object({
       status: S.z.string().optional(),
@@ -82,7 +91,7 @@ router.get('/rides', async (req, res) => {
 });
 
 // Booking taken over the phone.
-router.post('/rides', async (req, res) => {
+router.post('/rides', asDispatcher, async (req, res) => {
   const b = S.phoneBooking.parse(req.body);
   const customer = await rides.findOrCreateCustomer(b.customerPhone, b.customerName);
   const ride = await rides.createRide({
@@ -93,18 +102,18 @@ router.post('/rides', async (req, res) => {
   res.status(201).json(out(ride));
 });
 
-router.post('/rides/:id/assign', async (req, res) => {
+router.post('/rides/:id/assign', asDispatcher, async (req, res) => {
   const { driverId } = S.z.object({ driverId: S.z.number().int().positive() }).parse(req.body);
   res.json(out(await rides.assignDriver(idParam(req), driverId)));
 });
 
-router.post('/rides/:id/cancel', async (req, res) => {
+router.post('/rides/:id/cancel', asDispatcher, async (req, res) => {
   const { reason } = S.z.object({ reason: S.z.string().trim().max(200).optional() }).parse(req.body || {});
   res.json(out(await rides.cancelRide(idParam(req), req.user, reason)));
 });
 
 // Fix up a finished ride: final fare, payment status, notes.
-router.patch('/rides/:id', async (req, res) => {
+router.patch('/rides/:id', asDispatcher, async (req, res) => {
   const b = S.z
     .object({ fareFinal: S.z.number().min(0).max(1000000), paymentStatus: S.z.enum(['pending', 'paid']), notes: S.z.string().max(500) })
     .partial()
@@ -189,13 +198,13 @@ const kindParam = (req, kinds, what) => {
 
 /* vehicles */
 
-router.get('/vehicles', async (req, res) => {
+router.get('/vehicles', asAdmin, async (req, res) => {
   const free = req.query.free === '1' || req.query.free === 'true';
   const { rows } = await db.query(`${VEHICLE_SELECT} ${free ? 'WHERE v.active AND d.user_id IS NULL' : ''} ORDER BY v.vehicle_number`);
   res.json(camelize(rows));
 });
 
-router.post('/vehicles', async (req, res) => {
+router.post('/vehicles', asAdmin, async (req, res) => {
   const b = S.newVehicle.parse(req.body);
   const known = await db.query('SELECT 1 FROM fare_rules WHERE vehicle_type = $1', [b.vehicleType]);
   if (!known.rowCount) throw new HttpError(400, 'Choose a vehicle type that has a fare rule');
@@ -215,7 +224,7 @@ router.post('/vehicles', async (req, res) => {
   res.status(201).json(camelize(rows[0]));
 });
 
-router.patch('/vehicles/:id', async (req, res) => {
+router.patch('/vehicles/:id', asAdmin, async (req, res) => {
   const id = idParam(req);
   const b = S.patchVehicle.parse(req.body);
   const cols = {
@@ -255,7 +264,7 @@ router.patch('/vehicles/:id', async (req, res) => {
   res.json(camelize(rows[0]));
 });
 
-router.put('/vehicles/:id/documents/:kind', rawFile, async (req, res) => {
+router.put('/vehicles/:id/documents/:kind', asAdmin, rawFile, async (req, res) => {
   const id = idParam(req);
   const kind = kindParam(req, VEHICLE_DOC_KINDS, 'Vehicle');
   const { mime, body } = uploadedFile(req);
@@ -269,7 +278,7 @@ router.put('/vehicles/:id/documents/:kind', rawFile, async (req, res) => {
   res.json({ ok: true });
 });
 
-router.get('/vehicles/:id/documents/:kind', async (req, res) => {
+router.get('/vehicles/:id/documents/:kind', asAdmin, async (req, res) => {
   const { rows } = await db.query('SELECT mime, data FROM vehicle_documents WHERE vehicle_id = $1 AND kind = $2', [
     idParam(req),
     kindParam(req, VEHICLE_DOC_KINDS, 'Vehicle'),
@@ -308,12 +317,12 @@ async function approvalProblem(c, id) {
   return null;
 }
 
-router.get('/drivers', async (_req, res) => {
+router.get('/drivers', asStaff, async (_req, res) => {
   const { rows } = await db.query(`${DRIVER_SELECT} ORDER BY (d.status = 'offline'), u.name`);
   res.json(camelize(rows));
 });
 
-router.post('/drivers', async (req, res) => {
+router.post('/drivers', asAdmin, async (req, res) => {
   const b = S.newDriver.parse(req.body);
   let id;
   try {
@@ -342,7 +351,7 @@ router.post('/drivers', async (req, res) => {
   res.status(201).json(camelize(rows[0]));
 });
 
-router.patch('/drivers/:id', async (req, res) => {
+router.patch('/drivers/:id', asAdmin, async (req, res) => {
   const id = idParam(req);
   const b = S.patchDriver.parse(req.body);
   const cols = { licenceNo: 'licence_no', licenceExpiry: 'licence_expiry', approved: 'approved' };
@@ -414,7 +423,7 @@ router.patch('/drivers/:id', async (req, res) => {
 });
 
 // Driver documents (photo, licence). RC and insurance belong to the vehicle: see /vehicles/:id/documents.
-router.put('/drivers/:id/documents/:kind', rawFile, async (req, res) => {
+router.put('/drivers/:id/documents/:kind', asAdmin, rawFile, async (req, res) => {
   const id = idParam(req);
   const kind = kindParam(req, DOC_KINDS, 'Driver');
   const { mime, body } = uploadedFile(req);
@@ -431,7 +440,7 @@ router.put('/drivers/:id/documents/:kind', rawFile, async (req, res) => {
   res.json({ ok: true });
 });
 
-router.get('/drivers/:id/documents/:kind', async (req, res) => {
+router.get('/drivers/:id/documents/:kind', asAdmin, async (req, res) => {
   const { rows } = await db.query('SELECT mime, data FROM driver_documents WHERE driver_id = $1 AND kind = $2', [
     idParam(req),
     kindParam(req, DOC_KINDS, 'Driver'),
@@ -440,7 +449,7 @@ router.get('/drivers/:id/documents/:kind', async (req, res) => {
   res.set({ 'Content-Type': rows[0].mime, 'Cache-Control': 'private, no-store' }).send(rows[0].data);
 });
 
-router.get('/drivers/:id/events', async (req, res) => {
+router.get('/drivers/:id/events', asAdmin, async (req, res) => {
   const { rows } = await db.query(
     `SELECT e.action, e.note, e.at, a.name AS admin_name FROM driver_events e
      LEFT JOIN users a ON a.id = e.admin_id WHERE e.driver_id = $1 ORDER BY e.at DESC LIMIT 50`,
@@ -451,7 +460,7 @@ router.get('/drivers/:id/events', async (req, res) => {
 
 /* --------------------------------------------------------------- customers */
 
-router.get('/customers', async (req, res) => {
+router.get('/customers', asStaff, async (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 40);
   const { rows } = await db.query(
     `SELECT u.id, u.name, u.phone, u.created_at,
@@ -468,9 +477,9 @@ router.get('/customers', async (req, res) => {
 
 /* ------------------------------------------------------------------- fares */
 
-router.get('/fares', async (_req, res) => res.json(camelize(await fare.getRules({ includeInactive: true }))));
+router.get('/fares', asAdmin, async (_req, res) => res.json(camelize(await fare.getRules({ includeInactive: true }))));
 
-router.put('/fares/:type', async (req, res) => {
+router.put('/fares/:type', asAdmin, async (req, res) => {
   const type = String(req.params.type).toLowerCase();
   if (!/^[a-z0-9_-]{2,30}$/.test(type)) throw new HttpError(400, 'Vehicle type must be letters, numbers or dashes');
   const b = S.fareRule.parse(req.body);
@@ -490,7 +499,7 @@ router.put('/fares/:type', async (req, res) => {
 
 /* ----------------------------------------------------------------- reports */
 
-router.get('/reports', async (req, res) => {
+router.get('/reports', asAdmin, async (req, res) => {
   const q = S.z
     .object({
       from: S.z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -517,6 +526,45 @@ router.get('/reports', async (req, res) => {
     [from, to]
   );
   res.json({ daily: camelize(daily.rows), drivers: camelize(drivers.rows) });
+});
+
+/* -------------------------------------------------------------- dispatchers (admin only) */
+
+const dispatcherOut = (u) => camelize({ id: u.id, name: u.name, phone: u.phone, is_active: u.is_active, created_at: u.created_at });
+
+router.get('/dispatchers', asAdmin, async (_req, res) => {
+  const { rows } = await db.query(`SELECT id, name, phone, is_active, created_at FROM users WHERE role = 'dispatcher' ORDER BY name`);
+  res.json(rows.map(dispatcherOut));
+});
+
+router.post('/dispatchers', asAdmin, async (req, res) => {
+  const b = S.z
+    .object({ phone: S.phone, name: S.z.string().trim().min(2).max(80), password: S.z.string().min(8, 'The password needs at least 8 characters').max(200) })
+    .parse(req.body);
+  const hash = await bcrypt.hash(b.password, 10);
+  const taken = await db.query('SELECT role FROM users WHERE phone = $1', [b.phone]);
+  if (taken.rowCount) throw new HttpError(409, 'This phone number is already used by another account');
+  const { rows } = await db.query(
+    `INSERT INTO users (phone, name, role, password_hash) VALUES ($1, $2, 'dispatcher', $3) RETURNING id, name, phone, is_active, created_at`,
+    [b.phone, b.name, hash]
+  );
+  res.status(201).json(dispatcherOut(rows[0]));
+});
+
+// Switch a dispatcher off or on, rename them, or set a new password.
+router.patch('/dispatchers/:id', asAdmin, async (req, res) => {
+  const b = S.z
+    .object({ isActive: S.z.boolean(), name: S.z.string().trim().min(2).max(80), password: S.z.string().min(8, 'The password needs at least 8 characters').max(200) })
+    .partial()
+    .parse(req.body);
+  const hash = b.password ? await bcrypt.hash(b.password, 10) : null;
+  const { rows } = await db.query(
+    `UPDATE users SET is_active = COALESCE($2, is_active), name = COALESCE($3, name), password_hash = COALESCE($4, password_hash)
+     WHERE id = $1 AND role = 'dispatcher' RETURNING id, name, phone, is_active, created_at`,
+    [idParam(req), b.isActive ?? null, b.name ?? null, hash]
+  );
+  if (!rows[0]) throw new HttpError(404, 'Dispatcher not found');
+  res.json(dispatcherOut(rows[0]));
 });
 
 module.exports = router;

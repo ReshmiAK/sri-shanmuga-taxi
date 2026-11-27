@@ -6,10 +6,27 @@ Four parts that work together:
 |---|---|---|
 | Backend | `backend/` | Node.js, Express, PostgreSQL, Socket.IO. Bookings, fares, driver dispatch, OTP login, reports. |
 | Customer app | `mobile-customer/` | Android app (Expo / React Native) for customers: book, track and rate rides, share a trip, saved places. English and Tamil. Package `in.shanmugataxi.app`. |
-| Driver app | `mobile-driver/` | Android app for drivers (register, go online, accept rides, run trips, earnings) **and for the manager**: the admin login (**Manager login**) opens a small set of screens: **Today** (the rides going on and the drivers active today, read-only), **Drivers** (approve or reject new drivers when they join, and allocate their company vehicle), **Vehicles** (the company fleet and its RC and insurance) and **Account**. The manager does not take bookings, assign or cancel rides, or edit fares. Package `in.shanmugataxi.driver`. |
-| Dispatcher panel (web) | `backend/public/admin/` | A web page for the office PC, served by the backend at `/admin/`, for phone bookings, assigning rides, fares and reports. It uses the same admin login and backend as the manager screens in the driver app; the limits above apply to the phone app only, not to this panel or the backend. |
+| Driver app | `mobile-driver/` | Android app for drivers (register, go online, accept rides, run trips, earnings) **and for the manager**: the admin login (**Manager login**) opens a small set of screens: **Today** (the rides going on and the drivers active today, read-only; open a ride to follow it live on a map with the pickup, drop, route and the driver moving), **Drivers** (approve or reject new drivers when they join, and allocate their company vehicle), **Vehicles** (the company fleet and its RC and insurance) and **Account**. The manager does not take bookings or assign or cancel rides (that is the dispatcher's job); fares and reports are in the web panel. Package `in.shanmugataxi.driver`. |
+| Office web panel | `backend/public/admin/` | A web page for the office PC, served by the backend at `/admin/`. What you see depends on who signs in (see "Office roles" below). |
 
 The two apps are separate projects with their own package names, so they are built, published and updated separately. They share the backend and the same look, and a few files (`api.js`, `theme.js`, `i18n.js`, `components/ui.js`) are copied in both, so change them in both places.
+
+### Office roles
+
+There are two office logins, and the server enforces what each may do (it is not just hidden buttons):
+
+| | **Admin** (the manager) | **Dispatcher** |
+|---|---|---|
+| Signs in on | Driver app (**Manager login**) and the web panel | The web panel only (the driver app refuses a dispatcher) |
+| Approve or reject new drivers, allocate vehicles | Yes | No |
+| Company vehicles and their documents | Yes | No |
+| Fares and reports | Yes | No |
+| Add, switch off and reset dispatchers | Yes (web panel, **Dispatchers** tab) | No |
+| Watch rides going on and drivers active today, live map | Yes | Yes |
+| Take phone bookings | **No** | Yes |
+| Assign or cancel rides, fix up a finished trip | **No** | Yes |
+
+The first admin is created by `npm run migrate` from `ADMIN_PHONE` and `ADMIN_PASSWORD`. The admin then adds dispatchers in the web panel (mobile number, name and a password of at least 8 characters) and can switch one off at any time, which signs them out at once.
 
 Each app only lets its own accounts in. A driver's number is refused by the customer app, and a customer's number is refused by the driver app, which also never creates accounts. Office staff sign in to the driver app with **Office staff login** (phone and password, the same as the web panel). The office screens are in English.
 
@@ -51,6 +68,7 @@ Open `http://localhost:4000/admin/` and log in with `ADMIN_PHONE` / `ADMIN_PASSW
 1. **Fares** tab: replace the placeholder rates with your real ones.
 2. **Vehicles** tab: add each company vehicle (number, type, model, RC and insurance dates) and upload its RC and insurance.
 3. **Drivers** tab: add each driver with their mobile number, give them a free vehicle, upload their photo and licence and press **Approve**. See "Adding vehicles and drivers" below.
+4. **Dispatchers** tab (admin only): add each person who will take phone bookings and assign rides, with their own mobile number and password. Phone bookings are entered by a dispatcher, not by the admin.
 
 ```bash
 # 3. Mobile apps (each one on its own)

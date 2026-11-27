@@ -77,12 +77,17 @@ router.post('/auth/verify-otp', async (req, res) => {
   res.json({ token: sign(user), user: await profile(user) });
 });
 
+// Office login for the admin and the dispatcher. The driver app only has room for the admin (the manager):
+// dispatchers work on the office computer, so the driver app sends app: 'driver' and they are turned away.
 router.post('/auth/admin-login', async (req, res) => {
-  const body = z.object({ phone, password: z.string().min(1).max(200) }).parse(req.body);
-  const { rows } = await db.query(`SELECT * FROM users WHERE phone = $1 AND role = 'admin' AND is_active`, [body.phone]);
+  const body = z.object({ phone, password: z.string().min(1).max(200), app: z.enum(['driver']).optional() }).parse(req.body);
+  const { rows } = await db.query(`SELECT * FROM users WHERE phone = $1 AND role IN ('admin','dispatcher') AND is_active`, [body.phone]);
   const user = rows[0];
   const ok = user?.password_hash && (await bcrypt.compare(body.password, user.password_hash));
   if (!ok) throw new HttpError(401, 'Wrong phone number or password');
+  if (body.app === 'driver' && user.role !== 'admin') {
+    throw new HttpError(403, 'Dispatchers sign in on the office computer, not in the driver app.');
+  }
   res.json({ token: sign(user), user: await profile(user) });
 });
 

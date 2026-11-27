@@ -53,7 +53,7 @@ export function LoginScreen() {
   async function signIn() {
     setBusy(true);
     try {
-      const r = await api.post('/auth/admin-login', { phone, password });
+      const r = await api.post('/auth/admin-login', { phone, password, app: 'driver' });
       await login(r.token, r.user);
     } catch (e) {
       Alert.alert('', e.message);

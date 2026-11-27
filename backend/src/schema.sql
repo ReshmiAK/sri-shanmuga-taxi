@@ -101,6 +101,11 @@ CREATE INDEX IF NOT EXISTS rides_status_idx   ON rides (status);
 
 -- Drivers start unapproved: the admin approves them after checking their documents.
 -- Existing drivers keep their current approval; only newly added drivers default to FALSE.
+-- Two kinds of office login: the admin (the manager: approves drivers, fleet, fares, reports, and watches
+-- the day) and the dispatcher (takes phone bookings and assigns rides). Neither can do the other's job.
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('customer','driver','admin','dispatcher'));
+
 ALTER TABLE drivers ALTER COLUMN approved SET DEFAULT FALSE;
 ALTER TABLE drivers ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
 ALTER TABLE drivers ADD COLUMN IF NOT EXISTS approved_by INT REFERENCES users(id);
@@ -178,17 +183,18 @@ ALTER TABLE drivers ADD COLUMN IF NOT EXISTS vehicle_id INT REFERENCES vehicles(
 CREATE UNIQUE INDEX IF NOT EXISTS drivers_vehicle_unique ON drivers (vehicle_id) WHERE vehicle_id IS NOT NULL;
 
 -- One-off backfill for drivers created before vehicles existed: every driver's own vehicle details
--- become a vehicle allocated to them. Safe to repeat; rows already linked are left alone.
+-- become a vehicle allocated to them. Safe to repeat; rows already linked are left alone. A driver who has
+-- registered in the app and has no vehicle yet (no number or type) is skipped.
 INSERT INTO vehicles (vehicle_type, vehicle_number, vehicle_model, seats, rc_expiry, insurance_expiry)
 SELECT DISTINCT ON (vehicle_number) vehicle_type, vehicle_number, vehicle_model, seats, rc_expiry, insurance_expiry
-FROM drivers WHERE vehicle_id IS NULL ORDER BY vehicle_number, user_id
+FROM drivers WHERE vehicle_id IS NULL AND vehicle_number IS NOT NULL AND vehicle_type IS NOT NULL ORDER BY vehicle_number, user_id
 ON CONFLICT (vehicle_number) DO NOTHING;
 
 UPDATE drivers d SET vehicle_id = v.id
 FROM (
   SELECT user_id, vehicle_number,
          ROW_NUMBER() OVER (PARTITION BY vehicle_number ORDER BY user_id) AS rn
-  FROM drivers WHERE vehicle_id IS NULL
+  FROM drivers WHERE vehicle_id IS NULL AND vehicle_number IS NOT NULL
 ) f
 JOIN vehicles v ON v.vehicle_number = f.vehicle_number
 WHERE d.user_id = f.user_id AND f.rn = 1

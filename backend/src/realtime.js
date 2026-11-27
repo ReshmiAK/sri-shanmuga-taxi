@@ -23,7 +23,7 @@ function init(httpServer) {
   io.on('connection', (socket) => {
     const u = socket.user;
     socket.join(`user:${u.id}`);
-    if (u.role === 'admin') socket.join('admins');
+    if (u.role === 'admin' || u.role === 'dispatcher') socket.join('admins');
     if (u.role === 'driver') {
       socket.on('driver:location', (p) => handleLocation(u.id, p).catch((e) => console.error('location', e.message)));
     }

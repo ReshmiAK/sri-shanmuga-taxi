@@ -21,6 +21,8 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 const S = {
   token: sessionStorage.getItem('tk'),
+  role: sessionStorage.getItem('role'), // 'admin' (the manager) or 'dispatcher'
+  dispatchers: [],
   rides: new Map(), // live rides only
   drivers: [], // from /admin/drivers
   vehicles: [], // from /admin/vehicles
@@ -91,7 +93,9 @@ $('#login-form').addEventListener('submit', async (e) => {
   try {
     const r = await call('POST', '/auth/admin-login', { phone: $('#lg-phone').value, password: $('#lg-pass').value });
     S.token = r.token;
+    S.role = r.user.role;
     sessionStorage.setItem('tk', r.token);
+    sessionStorage.setItem('role', r.user.role);
     await startApp();
   } catch (err) {
     $('#lg-err').textContent = err.message;
@@ -100,6 +104,7 @@ $('#login-form').addEventListener('submit', async (e) => {
 
 function logout() {
   sessionStorage.removeItem('tk');
+  sessionStorage.removeItem('role');
   S.token = null;
   if (S.socket) S.socket.disconnect();
   location.reload();
@@ -108,11 +113,23 @@ $('#logout').addEventListener('click', logout);
 
 /* ------------------------------------------------------------------- start */
 
+// Each role sees only its own tabs and controls. The server enforces the same limits whatever this page shows.
+const isAdmin = () => S.role === 'admin';
+function applyRole() {
+  document.body.classList.remove('role-admin', 'role-dispatcher');
+  document.body.classList.add('role-' + S.role);
+  $('#who').textContent = isAdmin() ? 'Manager' : 'Dispatch';
+  $$('#tabs button').forEach((b) => (b.hidden = !!b.dataset.roles && !b.dataset.roles.split(',').includes(S.role)));
+  $('#tabs button[data-tab="desk"]').textContent = isAdmin() ? 'Live view' : 'Desk';
+  $('#role-note').hidden = !isAdmin();
+}
+
 async function startApp() {
   $('#login').hidden = true;
   $('#app').hidden = false;
+  applyRole();
   initMap();
-  await Promise.all([loadFares(), loadDrivers(), loadVehicles(), loadLiveRides(), loadDash()]);
+  await Promise.all([loadFares(), loadDrivers(), isAdmin() ? loadVehicles() : null, loadLiveRides(), loadDash()]);
   connectSocket();
   setInterval(loadDash, 30000);
   setInterval(() => {
@@ -123,7 +140,8 @@ async function startApp() {
 }
 
 async function loadFares() {
-  S.fares = await call('GET', '/admin/fares');
+  // The admin keeps the full rate cards. A dispatcher only needs the live ones, to quote and book.
+  S.fares = isAdmin() ? await call('GET', '/admin/fares') : (await call('GET', '/fares')).map((f) => ({ ...f, active: true }));
   const active = S.fares.filter((f) => f.active);
   const sel = $('#bk-veh');
   const keep = sel.value;
@@ -139,7 +157,7 @@ async function loadDrivers() {
   renderTop();
   renderQueue();
   if (!$('#tab-drivers').hidden) renderDriversTable();
-  loadVehicles().catch(() => {}); // allocations change when drivers do
+  if (isAdmin()) loadVehicles().catch(() => {}); // allocations change when drivers do
 }
 
 async function loadLiveRides() {
@@ -337,7 +355,7 @@ function rideCard(r) {
   const assignable = ['requested', 'scheduled', 'assigned', 'arrived'].includes(r.status);
   const driverLine = r.driverId
     ? `<div class="meta">${plate(r.vehicleNumber)} ${esc(r.driverName || '')} · ${esc(r.driverPhone || '')} · <span class="chip ${esc(r.status)}">${esc(r.status)}</span></div>
-       <div class="meta">Trip OTP <span class="otp">${esc(r.startOtp)}</span></div>`
+       <div class="meta otp-line">Trip OTP <span class="otp">${esc(r.startOtp)}</span></div>`
     : '';
   return `<article class="ride ${cls}${S.sel === r.id ? ' sel' : ''}" data-id="${r.id}">
     <div class="ride-top"><span class="id">#${r.id}</span><span class="tag">${r.source === 'phone' ? 'Phone' : 'App'}</span>
@@ -580,8 +598,10 @@ $('#bk').addEventListener('submit', async (e) => {
 
 /* -------------------------------------------------------------------- tabs */
 
-const TABS = ['desk', 'rides', 'vehicles', 'drivers', 'fares', 'reports'];
+const TABS = ['desk', 'rides', 'vehicles', 'drivers', 'fares', 'reports', 'dispatchers'];
 function showTab(name) {
+  const tabBtn = $('#tabs button[data-tab="' + name + '"]');
+  if (!tabBtn || tabBtn.hidden) return; // not part of this role
   TABS.forEach((t) => ($('#tab-' + t).hidden = t !== name));
   $$('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
   if (name === 'desk') setTimeout(() => S.map.invalidateSize(), 30);
@@ -590,6 +610,7 @@ function showTab(name) {
   if (name === 'drivers') renderDriversTable();
   if (name === 'fares') renderFares();
   if (name === 'reports') loadReport();
+  if (name === 'dispatchers') loadDispatchers();
 }
 $('#tabs').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-tab]');
@@ -1052,6 +1073,66 @@ $('#rp-csv').addEventListener('click', () => {
   a.click();
 });
 
+/* -------------------------------------------------------- dispatchers (admin) */
+
+async function loadDispatchers() {
+  try {
+    S.dispatchers = await call('GET', '/admin/dispatchers');
+    renderDispatchers();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+function renderDispatchers() {
+  $('#dp-table').innerHTML = `<thead><tr><th>Name</th><th>Mobile</th><th>Status</th><th></th></tr></thead><tbody>${
+    S.dispatchers.length
+      ? S.dispatchers
+          .map(
+            (d) => `<tr data-id="${d.id}">
+        <td><b>${esc(d.name)}</b></td><td>${esc(d.phone)}</td>
+        <td><span class="chip ${d.isActive ? 'completed' : 'cancelled'}">${d.isActive ? 'Active' : 'Switched off'}</span></td>
+        <td><button class="btn small" data-act="password">Set password</button>
+          <button class="btn small ${d.isActive ? 'danger' : ''}" data-act="toggle">${d.isActive ? 'Switch off' : 'Switch on'}</button></td></tr>`
+          )
+          .join('')
+      : '<tr><td colspan="4" class="muted">No dispatchers yet. Add one above.</td></tr>'
+  }</tbody>`;
+}
+
+$('#dp-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    await call('POST', '/admin/dispatchers', { name: $('#dp-name').value.trim(), phone: $('#dp-phone').value, password: $('#dp-pass').value });
+    $('#dp-form').reset();
+    toast('Dispatcher added');
+    loadDispatchers();
+  } catch (err) {
+    toast(err.message, true);
+  }
+});
+
+$('#dp-table').addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-act]');
+  if (!btn) return;
+  const d = S.dispatchers.find((x) => x.id === Number(btn.closest('tr').dataset.id));
+  if (!d) return;
+  try {
+    if (btn.dataset.act === 'toggle') {
+      await call('PATCH', '/admin/dispatchers/' + d.id, { isActive: !d.isActive });
+      toast(d.isActive ? `${d.name} can no longer sign in` : `${d.name} can sign in again`);
+    } else {
+      const password = prompt(`New password for ${d.name} (at least 8 characters)`);
+      if (!password) return;
+      await call('PATCH', '/admin/dispatchers/' + d.id, { password });
+      toast('Password changed');
+    }
+    loadDispatchers();
+  } catch (err) {
+    toast(err.message, true);
+  }
+});
+
 /* -------------------------------------------------------------------- boot */
 
 $('#rp-from').value = new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10);
@@ -1061,10 +1142,13 @@ $('#rp-to').value = today();
   if (!S.token) return;
   try {
     const me = await call('GET', '/me');
-    if (me.role !== 'admin') throw new Error('not admin');
+    if (!['admin', 'dispatcher'].includes(me.role)) throw new Error('not office staff');
+    S.role = me.role;
+    sessionStorage.setItem('role', me.role);
     await startApp();
   } catch {
     sessionStorage.removeItem('tk');
+    sessionStorage.removeItem('role');
     S.token = null;
   }
 })();

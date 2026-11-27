@@ -84,6 +84,16 @@ async function addApprovedDriver(admin, fields) {
   return d;
 }
 
+// The dispatcher takes bookings and assigns rides; the admin (manager) cannot. Made once, by the admin.
+let dispatcherLogin;
+async function dispatcherFor(admin) {
+  if (!dispatcherLogin) {
+    await ok('POST', '/api/admin/dispatchers', { phone: '9000000990', name: 'Test Dispatcher', password: 'dispatch-pass-1' }, admin.token);
+    dispatcherLogin = await ok('POST', '/api/auth/admin-login', { phone: '9000000990', password: 'dispatch-pass-1' });
+  }
+  return dispatcherLogin;
+}
+
 async function loginWithOtp(phone, name) {
   const { devOtp } = await ok('POST', '/api/auth/send-otp', { phone });
   assert.match(devOtp, /^\d{6}$/);
@@ -292,6 +302,7 @@ test('once broadcast, several drivers see the same ride; first to accept wins, t
 
 test('phone booking: unassigned alert, manual assign, outstation pricing, permissions', async () => {
   const admin = await ok('POST', '/api/auth/admin-login', { phone: '9000000001', password: 'admin-pass-1' });
+  const disp = await dispatcherFor(admin);
   const aSock = await connect(admin.token);
   const d1 = await loginWithOtp('9000000011');
   const cust = await loginWithOtp('9000000021');
@@ -300,16 +311,16 @@ test('phone booking: unassigned alert, manual assign, outstation pricing, permis
   const alert = waitFor(aSock, 'ride:unassigned');
   const phoneRide = await ok('POST', '/api/admin/rides', {
     customerPhone: '+91 90000 00031', customerName: 'Caller Anna', pickup: PICKUP, drop: DROP, vehicleType: 'suv',
-  }, admin.token);
+  }, disp.token);
   assert.equal(phoneRide.source, 'phone');
   assert.equal(phoneRide.status, 'requested');
   assert.equal((await alert).rideId, phoneRide.id);
 
   // Dispatcher hands it to an offline driver: refused; online driver of another type: allowed
-  const bad = await api('POST', `/api/admin/rides/${phoneRide.id}/assign`, { driverId: 99999 }, admin.token);
+  const bad = await api('POST', `/api/admin/rides/${phoneRide.id}/assign`, { driverId: 99999 }, disp.token);
   assert.equal(bad.status, 404);
   const me = await ok('GET', '/api/me', null, d1.token);
-  await ok('POST', `/api/admin/rides/${phoneRide.id}/assign`, { driverId: me.id }, admin.token);
+  await ok('POST', `/api/admin/rides/${phoneRide.id}/assign`, { driverId: me.id }, disp.token);
   const asg = await ok('GET', `/api/rides/${phoneRide.id}`, null, admin.token);
   assert.equal(asg.status, 'assigned');
   assert.equal(asg.driverId, me.id);
@@ -318,7 +329,7 @@ test('phone booking: unassigned alert, manual assign, outstation pricing, permis
   const back = await ok('POST', `/api/rides/${phoneRide.id}/cancel`, {}, d1.token);
   assert.equal(back.status, 'requested');
   assert.equal(back.driverId, null);
-  await ok('POST', `/api/admin/rides/${phoneRide.id}/cancel`, { reason: 'Test' }, admin.token);
+  await ok('POST', `/api/admin/rides/${phoneRide.id}/cancel`, { reason: 'Test' }, disp.token);
 
   // Outstation: per km, floored at outstationMinKmDay km/day, plus a flat driver allowance per day
   const outRules = await ok('GET', '/api/fares', null, cust.token);
@@ -504,6 +515,7 @@ test('only an admin adds company vehicles, and a driver needs a free one allocat
 
 test('a customer can share a live trip link that shows no private details and can be switched off', async () => {
   const admin = await ok('POST', '/api/auth/admin-login', { phone: '9000000001', password: 'admin-pass-1' });
+  const disp = await dispatcherFor(admin);
   const anbu = await addApprovedDriver(admin, { phone: '9000000081', name: 'Anbu Kumar', vehicleType: 'hatchback', vehicleNumber: 'TN 29 SH 0001', vehicleModel: 'Swift' });
   const driver = await loginWithOtp('9000000081');
   await ok('POST', '/api/driver/status', { online: true, lat: 12.129, lng: 78.157 }, driver.token);
@@ -525,7 +537,7 @@ test('a customer can share a live trip link that shows no private details and ca
 
   // Public view: no login, nothing private
   // The office assigns it (other test drivers may be online and nearer, so dispatch is not left to chance)
-  await ok('POST', `/api/admin/rides/${ride.id}/assign`, { driverId: anbu.id }, admin.token);
+  await ok('POST', `/api/admin/rides/${ride.id}/assign`, { driverId: anbu.id }, disp.token);
   await ok('POST', '/api/driver/location', { lat: 12.1285, lng: 78.1575 }, driver.token);
   const view = await api('GET', `/api/track/${shared.token}`);
   assert.equal(view.status, 200);
@@ -603,6 +615,7 @@ test('a customer keeps saved places such as Home and Work, privately', async () 
 
 test('trip OTP locks after wrong tries, extra charges are capped, a driver is never offered two rides at once', async () => {
   const admin = await ok('POST', '/api/auth/admin-login', { phone: '9000000001', password: 'admin-pass-1' });
+  const disp = await dispatcherFor(admin);
   const kumar = await addApprovedDriver(admin, { phone: '9000000041', name: 'Kumar', vehicleType: 'sedan', vehicleNumber: 'TN 29 GH 4321' });
   const driver = await loginWithOtp('9000000041');
   await ok('POST', '/api/driver/status', { online: true, lat: 12.129, lng: 78.157 }, driver.token);
@@ -626,7 +639,7 @@ test('trip OTP locks after wrong tries, extra charges are capped, a driver is ne
   assert.equal((await start(ride1.startOtp)).status, 423, 'even the right code is refused once locked');
 
   // The dispatcher can hand it back to the driver, which gives a fresh set of tries
-  await ok('POST', `/api/admin/rides/${ride1.id}/assign`, { driverId: kumar.id }, admin.token);
+  await ok('POST', `/api/admin/rides/${ride1.id}/assign`, { driverId: kumar.id }, disp.token);
   await ok('POST', `/api/driver/rides/${ride1.id}/start`, { otp: ride1.startOtp }, driver.token);
 
   const tooMuch = await api('POST', `/api/driver/rides/${ride1.id}/complete`, { extraCharges: 5000 }, driver.token);
@@ -653,6 +666,7 @@ test('push notifications: offer rings the driver, updates reach the customer, de
     },
   });
   const admin = await ok('POST', '/api/auth/admin-login', { phone: '9000000001', password: 'admin-pass-1' });
+  const disp = await dispatcherFor(admin);
   await addApprovedDriver(admin, { phone: '9000000051', name: 'Hari', vehicleType: 'suv', vehicleNumber: 'TN 29 JK 1111' });
   const driver = await loginWithOtp('9000000051');
   await ok('POST', '/api/driver/status', { online: true, lat: 12.129, lng: 78.157 }, driver.token);
@@ -696,7 +710,7 @@ test('push notifications: offer rings the driver, updates reach the customer, de
   // A driver who picks English in the app gets English pushes; a customer who never touched the setting stays Tamil.
   await ok('PATCH', '/api/me', { language: 'en' }, driver.token);
   sent.length = 0;
-  await ok('POST', `/api/admin/rides/${ride.id}/cancel`, { reason: 'Duplicate booking' }, admin.token);
+  await ok('POST', `/api/admin/rides/${ride.id}/cancel`, { reason: 'Duplicate booking' }, disp.token);
   await new Promise((r) => setTimeout(r, 300));
   const driverCancel = sent.find((m) => m.tokens.includes(DTOKEN));
   const custCancel = sent.find((m) => m.tokens.includes(CTOKEN));
@@ -712,6 +726,7 @@ test('push notifications: offer rings the driver, updates reach the customer, de
 
 test('a driver who cancels too many assigned rides in a day is suspended', async () => {
   const admin = await ok('POST', '/api/auth/admin-login', { phone: '9000000001', password: 'admin-pass-1' });
+  const disp = await dispatcherFor(admin);
   const d = await addApprovedDriver(admin, { phone: '9000000061', name: 'Flaky', vehicleType: 'sedan', vehicleNumber: 'TN 29 LM 2222' });
   const driver = await loginWithOtp('9000000061');
   await ok('POST', '/api/driver/status', { online: true, lat: 12.129, lng: 78.157 }, driver.token);
@@ -720,7 +735,7 @@ test('a driver who cancels too many assigned rides in a day is suspended', async
   for (let i = 0; i < 3; i++) {
     const cust = await loginWithOtp(`900000007${i}`, `Flaky Customer ${i}`);
     const ride = await ok('POST', '/api/rides', { pickup: PICKUP, drop: DROP, vehicleType: 'sedan' }, cust.token);
-    await ok('POST', `/api/admin/rides/${ride.id}/assign`, { driverId: d.id }, admin.token);
+    await ok('POST', `/api/admin/rides/${ride.id}/assign`, { driverId: d.id }, disp.token);
     if (i < 2) {
       await ok('POST', `/api/rides/${ride.id}/cancel`, {}, driver.token);
     } else {
@@ -949,4 +964,76 @@ test('a new driver registers in the app, uploads their own documents, and the ma
   const again = await ok('POST', '/api/driver/application/submit', {}, t2);
   assert.equal(again.reviewStatus, 'pending');
   assert.equal(again.rejectReason, null);
+
+  // Upgrading a server that has applicants with no vehicle yet must not fail (the migration runs on every upgrade).
+  const migrate = path.join(__dirname, '../src/migrate.js');
+  assert.doesNotThrow(() => execFileSync('node', [migrate], { env: process.env, stdio: 'pipe' }));
+});
+
+test('the manager (admin) and the dispatcher each do only their own job', async () => {
+  const admin = await ok('POST', '/api/auth/admin-login', { phone: '9000000001', password: 'admin-pass-1' });
+  const disp = await dispatcherFor(admin);
+  const cust = await loginWithOtp('9000000995', 'Role Check Customer');
+  const booking = { customerPhone: '9000000996', customerName: 'Caller', pickup: PICKUP, drop: DROP, autoDispatch: false };
+
+  // The dispatcher books, assigns and cancels. The manager cannot do any of it, not even through the shared cancel route.
+  const phoneRide = await ok('POST', '/api/admin/rides', booking, disp.token);
+  assert.equal(phoneRide.source, 'phone');
+  assert.equal((await api('POST', '/api/admin/rides', booking, admin.token)).status, 403);
+  assert.equal((await api('POST', '/api/admin/estimate', { pickup: PICKUP, drop: DROP }, admin.token)).status, 403);
+  assert.equal((await api('POST', `/api/admin/rides/${phoneRide.id}/assign`, { driverId: 1 }, admin.token)).status, 403);
+  assert.equal((await api('POST', `/api/admin/rides/${phoneRide.id}/cancel`, {}, admin.token)).status, 403);
+  assert.equal((await api('PATCH', `/api/admin/rides/${phoneRide.id}`, { notes: 'x' }, admin.token)).status, 403);
+  const appRide = await ok('POST', '/api/rides', { pickup: PICKUP, drop: DROP, vehicleType: 'sedan' }, cust.token);
+  const viaShared = await api('POST', `/api/rides/${appRide.id}/cancel`, {}, admin.token);
+  assert.equal(viaShared.status, 403);
+  assert.match(viaShared.body.error, /manager cannot cancel/);
+  await ok('POST', `/api/admin/rides/${phoneRide.id}/cancel`, { reason: 'Role test' }, disp.token);
+  await ok('POST', `/api/admin/rides/${appRide.id}/cancel`, { reason: 'Role test' }, disp.token);
+
+  // The admin keeps the fleet, the drivers' approval, fares, reports and the dispatchers. The dispatcher cannot touch them.
+  for (const [method, url, body] of [
+    ['GET', '/api/admin/vehicles'], ['POST', '/api/admin/vehicles', { vehicleType: 'sedan', vehicleNumber: 'TN29RL0001' }],
+    ['PATCH', '/api/admin/drivers/1', { approved: true }], ['GET', '/api/admin/drivers/1/events'],
+    ['GET', '/api/admin/fares'], ['PUT', '/api/admin/fares/sedan', {}], ['GET', '/api/admin/reports'],
+    ['GET', '/api/admin/dispatchers'], ['POST', '/api/admin/dispatchers', { phone: '9000000997', name: 'Sneaky', password: 'sneaky-pass-1' }],
+  ]) {
+    assert.equal((await api(method, url, body, disp.token)).status, 403, `dispatcher must not ${method} ${url}`);
+  }
+  assert.equal((await api('GET', '/api/admin/vehicles', null, admin.token)).status, 200);
+  assert.equal((await api('GET', '/api/admin/reports', null, admin.token)).status, 200);
+
+  // Both can look at the day.
+  for (const who of [admin, disp]) {
+    for (const url of ['/api/admin/dashboard', '/api/admin/rides', '/api/admin/drivers', '/api/admin/customers']) {
+      assert.equal((await api('GET', url, null, who.token)).status, 200, `${who.user.role} should see ${url}`);
+    }
+  }
+
+  // Customers and drivers cannot reach any of it.
+  assert.equal((await api('GET', '/api/admin/dispatchers', null, cust.token)).status, 403);
+
+  // Dispatchers only sign in on the office computer: the driver app is closed to them, and open to the admin.
+  const asDriverApp = (phone, password) => api('POST', '/api/auth/admin-login', { phone, password, app: 'driver' });
+  const refused = await asDriverApp('9000000990', 'dispatch-pass-1');
+  assert.equal(refused.status, 403);
+  assert.match(refused.body.error, /office computer/);
+  assert.equal((await asDriverApp('9000000001', 'admin-pass-1')).status, 200);
+  assert.equal((await api('POST', '/api/auth/admin-login', { phone: '9000000990', password: 'dispatch-pass-1' })).status, 200);
+
+  // The admin switches a dispatcher off, which locks them out at once, and on again.
+  const list = await ok('GET', '/api/admin/dispatchers', null, admin.token);
+  const me = list.find((d) => d.phone === '9000000990');
+  assert.equal(me.isActive, true);
+  assert.equal((await ok('PATCH', `/api/admin/dispatchers/${me.id}`, { isActive: false }, admin.token)).isActive, false);
+  assert.equal((await api('GET', '/api/admin/dashboard', null, disp.token)).status, 401);
+  assert.equal((await api('POST', '/api/auth/admin-login', { phone: '9000000990', password: 'dispatch-pass-1' })).status, 401);
+  await ok('PATCH', `/api/admin/dispatchers/${me.id}`, { isActive: true, password: 'dispatch-pass-2' }, admin.token);
+  assert.equal((await api('POST', '/api/auth/admin-login', { phone: '9000000990', password: 'dispatch-pass-1' })).status, 401, 'old password no longer works');
+  assert.equal((await api('POST', '/api/auth/admin-login', { phone: '9000000990', password: 'dispatch-pass-2' })).status, 200);
+  await ok('PATCH', `/api/admin/dispatchers/${me.id}`, { password: 'dispatch-pass-1' }, admin.token);
+
+  // A short password or a number already in use is refused.
+  assert.equal((await api('POST', '/api/admin/dispatchers', { phone: '9000000998', name: 'Short', password: 'abc' }, admin.token)).status, 400);
+  assert.equal((await api('POST', '/api/admin/dispatchers', { phone: '9000000990', name: 'Again', password: 'another-pass-1' }, admin.token)).status, 409);
 });

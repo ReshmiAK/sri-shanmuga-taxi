@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Dispatch · Sri Shanmuga Call Taxi &amp; Cars</title>
+  <title>Office · Sri Shanmuga Call Taxi &amp; Cars</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Anek+Tamil:wght@400;500;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
@@ -16,7 +16,7 @@
 <main id="login" class="login">
   <form id="login-form" class="login-card" autocomplete="on">
     <span class="plate plate-lg">TN 29</span>
-    <h1>Dispatch desk</h1>
+    <h1>Office login</h1>
     <p class="muted">Sri Shanmuga Call Taxi &amp; Cars</p>
     <label>Mobile number<input id="lg-phone" inputmode="numeric" autocomplete="username" required></label>
     <label>Password<input id="lg-pass" type="password" autocomplete="current-password" required></label>
@@ -30,15 +30,16 @@
   <header class="top">
     <div class="brand">
       <strong>Sri Shanmuga</strong>
-      <span>Dispatch</span>
+      <span id="who">Office</span>
     </div>
     <nav id="tabs" class="tabs" aria-label="Sections">
       <button data-tab="desk" class="on">Desk</button>
       <button data-tab="rides">Rides</button>
-      <button data-tab="vehicles">Vehicles</button>
-      <button data-tab="drivers">Drivers</button>
-      <button data-tab="fares">Fares</button>
-      <button data-tab="reports">Reports</button>
+      <button data-tab="vehicles" data-roles="admin">Vehicles</button>
+      <button data-tab="drivers" data-roles="admin">Drivers</button>
+      <button data-tab="fares" data-roles="admin">Fares</button>
+      <button data-tab="reports" data-roles="admin">Reports</button>
+      <button data-tab="dispatchers" data-roles="admin">Dispatchers</button>
     </nav>
     <div class="counters" aria-live="polite">
       <div class="count" id="c-wait"><b>0</b><span>waiting</span></div>
@@ -103,6 +104,7 @@
         <button class="btn primary wide" type="submit">Book ride</button>
       </form>
 
+      <p id="role-note" class="muted narrow" hidden>Viewing as the manager: you can watch the rides and drivers here. Taking bookings and assigning rides is the dispatcher's job.</p>
       <div id="queue"></div>
     </aside>
     <div class="mapwrap"><div id="map"></div><div id="pickhint" class="pickhint" hidden></div></div>
@@ -182,6 +184,21 @@
   <section id="tab-fares" class="page" hidden>
     <p class="muted narrow">These rates decide every quote in the app and on the phone. Local fare = base + extra km + minutes, never below the minimum. Outstation fare = billed km × rate + driver allowance per day. The starting rates are placeholders. Set your own.</p>
     <div id="fares-grid" class="fare-grid"></div>
+  </section>
+
+  <!-- DISPATCHERS (admin only) -->
+  <section id="tab-dispatchers" class="page" hidden>
+    <p class="muted narrow">Dispatchers take phone bookings and assign rides on this computer. They cannot approve drivers, change fares or see reports, and they cannot sign in to the driver app.</p>
+    <form id="dp-form" class="card" autocomplete="off">
+      <h2>Add a dispatcher</h2>
+      <div class="row2">
+        <label>Name<input id="dp-name" placeholder="Full name" required></label>
+        <label>Mobile number<input id="dp-phone" inputmode="numeric" placeholder="10-digit number" required></label>
+        <label>Password<input id="dp-pass" type="password" minlength="8" autocomplete="new-password" placeholder="At least 8 characters" required></label>
+      </div>
+      <button class="btn primary" type="submit">Add dispatcher</button>
+    </form>
+    <div class="tablewrap"><table id="dp-table"></table></div>
   </section>
 
   <!-- REPORTS -->

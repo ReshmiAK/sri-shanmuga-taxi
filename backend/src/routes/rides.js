@@ -19,7 +19,7 @@ const idParam = (req) => {
   return id;
 };
 
-const audience = (user) => (user.role === 'admin' ? 'admin' : user.role);
+const audience = (user) => (user.role === 'admin' || user.role === 'dispatcher' ? 'admin' : user.role);
 
 router.get('/fares', auth, async (_req, res) => {
   const rules = await fare.getRules();
@@ -61,7 +61,7 @@ router.get('/rides/active', requireAuth('customer', 'driver'), async (req, res) 
 router.get('/rides/:id', auth, async (req, res) => {
   const ride = await rides.getRide(idParam(req));
   const mine = ride && (ride.customer_id === req.user.id || ride.driver_id === req.user.id);
-  if (!ride || (!mine && req.user.role !== 'admin')) throw new HttpError(404, 'Ride not found');
+  if (!ride || (!mine && !['admin', 'dispatcher'].includes(req.user.role))) throw new HttpError(404, 'Ride not found');
   res.json(rides.present(ride, audience(req.user)));
 });
 

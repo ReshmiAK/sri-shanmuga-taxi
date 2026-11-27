@@ -205,3 +205,9 @@ summary { cursor: pointer; font-weight: 700; }
   .app { height: auto; min-height: 100vh; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* The admin (manager) only watches the desk: no booking form, assigning, cancelling or trip codes. */
+body.role-admin #bk,
+body.role-admin .ride .actions,
+body.role-admin .ride .otp-line,
+body.role-admin #rides-table [data-act] { display: none !important; }
