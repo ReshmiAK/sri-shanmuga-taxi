@@ -3,7 +3,7 @@ import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, Vie
 import { api } from '../api';
 import { C, stamp } from '../theme';
 import { Button, Card, Chip, Field, Muted } from '../components/ui';
-import { DOCS, DocRows, Empty, Heading, KV, Loading, PickList, Pill, Row, Screen, Sheet, attempt, dateOnly, parseDate, useLiveEvents, useLoad } from './kit';
+import { DOCS, DocRows, Empty, Heading, KV, Loading, PickList, Pill, Row, Screen, Sheet, attempt, dateOnly, useLiveEvents, useLoad } from './kit';
 
 const STATE = { online: ['Online', 'good'], busy: ['On a trip', 'warn'], offline: ['Offline', 'plain'] };
 // Where a driver stands with the manager: pending (never reviewed), approved, rejected (turned down at the
@@ -20,7 +20,6 @@ export function Drivers() {
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState(null); // null = pending ones if there are any, otherwise everyone
   const [openId, setOpenId] = useState(null);
-  const [adding, setAdding] = useState(false);
   const list = useLoad(() => api.get('/admin/drivers'), [], 20000);
   useLiveEvents('driver:status,driver:auto_suspended', list.reload);
   useLiveEvents('driver:applied', (_e, p) => {
@@ -38,7 +37,7 @@ export function Drivers() {
   const current = all.find((d) => d.id === openId);
 
   return (
-    <Screen title="Drivers" right={<Button title="+ Add driver" kind="plate" onPress={() => setAdding(true)} style={s.headBtn} />}>
+    <Screen title="Drivers">
       <ScrollView contentContainerStyle={{ padding: 16, paddingTop: 4, gap: 12 }}>
         {pending ? <Muted style={{ color: C.orange, fontWeight: '700' }}>{pending} new driver{pending > 1 ? 's are' : ' is'} waiting for your decision</Muted> : null}
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
@@ -52,7 +51,6 @@ export function Drivers() {
         )}
       </ScrollView>
       {current ? <DriverSheet driver={current} onClose={() => setOpenId(null)} onChanged={list.reload} /> : null}
-      {adding ? <AddDriverSheet onClose={() => setAdding(false)} onCreated={(d) => { setAdding(false); list.reload().then(() => setOpenId(d.id)); }} /> : null}
     </Screen>
   );
 }
@@ -74,8 +72,6 @@ function DriverRow({ d, onPress }) {
 /* ------------------------------------------------------------- one driver */
 
 function DriverSheet({ driver: d, onClose, onChanged }) {
-  const [licenceNo, setLicenceNo] = useState(d.licenceNo || '');
-  const [licenceExpiry, setLicenceExpiry] = useState(dateOnly(d.licenceExpiry));
   const [busy, setBusy] = useState(false);
   const [changingVehicle, setChangingVehicle] = useState(false);
   const events = useLoad(() => api.get(`/admin/drivers/${d.id}/events`), [d.reviewStatus, d.vehicleId]);
@@ -105,7 +101,7 @@ function DriverSheet({ driver: d, onClose, onChanged }) {
         <Heading>Manager decision</Heading>
         {d.reviewStatus === 'pending' ? (
           <>
-            <Muted>{d.submittedAt ? 'This driver sent their application: check their photo and licence below.' : 'This driver has registered but not finished the application yet.'} Allocate a company vehicle and upload its RC and insurance, then approve or turn the driver down. Approval needs all four documents, the licence number, and nothing expired.</Muted>
+            <Muted>{d.submittedAt ? 'This driver sent their application: check their photo and licence below.' : 'This driver has registered but not finished the application yet.'} Allocate a company vehicle (its RC and insurance are kept in the Vehicles tab), then approve or turn the driver down. Approval needs all four documents, the licence number, and nothing expired.</Muted>
             <Button kind="plate" title="Approve this driver" busy={busy} onPress={() => patch({ approved: true })} />
             {!rejecting ? <Button kind="danger" title="Reject this driver" onPress={() => setRejecting(true)} /> : null}
           </>
@@ -136,6 +132,7 @@ function DriverSheet({ driver: d, onClose, onChanged }) {
 
       <Card style={{ gap: 10 }}>
         <KV k="Phone"><Pressable onPress={() => Linking.openURL(`tel:${d.phone}`)}><Text style={s.link}>{d.phone}</Text></Pressable></KV>
+        <KV k="Licence no.">{d.licenceNo || 'Not entered'}</KV>
         <KV k="Vehicle">{d.vehicleNumber ? `${d.vehicleNumber} · ${d.vehicleModel || d.vehicleType}` : 'None allocated'}</KV>
         <KV k="Expiry dates">
           <View style={{ gap: 4, alignItems: 'flex-end' }}>
@@ -149,22 +146,11 @@ function DriverSheet({ driver: d, onClose, onChanged }) {
       </Card>
 
       <Heading>Documents</Heading>
-      <DocRows docs={DOCS.filter((x) => x.owner === 'driver' || d.vehicleId)} has={d.documents || []} pathFor={pathFor} onChanged={onChanged} />
-
-      <Heading>Licence</Heading>
-      <Field label="Licence number" value={licenceNo} onChangeText={setLicenceNo} autoCapitalize="characters" maxLength={40} />
-      <Field label="Licence expiry (YYYY-MM-DD)" value={licenceExpiry} onChangeText={setLicenceExpiry} placeholder="2030-12-31" maxLength={10} />
-      <Button title="Save licence details" busy={busy} onPress={async () => {
-        const ok = await attempt(async () => {
-          const expiry = parseDate(licenceExpiry, 'Licence expiry');
-          await api.patch(`/admin/drivers/${d.id}`, { licenceNo: licenceNo.trim() || undefined, licenceExpiry: expiry });
-        });
-        if (ok) onChanged();
-      }} />
+      <DocRows readOnly docs={DOCS.filter((x) => x.owner === 'driver' || d.vehicleId)} has={d.documents || []} pathFor={pathFor} onChanged={onChanged} />
 
       <Heading>Vehicle</Heading>
       <Button kind="plain" title={d.vehicleId ? 'Move to another vehicle' : 'Allocate a vehicle'} onPress={() => setChangingVehicle(true)} />
-      <Muted>The old vehicle becomes free. If the new one is missing a document or has expired, the driver is suspended until it is fixed.</Muted>
+      <Muted>The company gives each driver one vehicle. If the new one is missing a document or has expired, the driver is suspended until it is fixed.</Muted>
 
       <Heading>History</Heading>
       {events.data ? (
@@ -187,58 +173,7 @@ function DriverSheet({ driver: d, onClose, onChanged }) {
   );
 }
 
-/* ---------------------------------------------------------------- add one */
-
-function AddDriverSheet({ onClose, onCreated }) {
-  const [phone, setPhone] = useState('');
-  const [name, setName] = useState('');
-  const [vehicle, setVehicle] = useState(null);
-  const [licenceNo, setLicenceNo] = useState('');
-  const [licenceExpiry, setLicenceExpiry] = useState('');
-  const [picking, setPicking] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const free = useLoad(() => api.get('/admin/vehicles?free=1'), []);
-
-  async function save() {
-    setBusy(true);
-    let created = null;
-    await attempt(async () => {
-      if (phone.replace(/\D/g, '').length < 10) throw new Error('Enter the driver\'s 10-digit mobile number');
-      if (name.trim().length < 2) throw new Error('Enter the driver\'s name');
-      if (!vehicle) throw new Error('Choose a free vehicle. Add one in the Vehicles tab if there are none.');
-      created = await api.post('/admin/drivers', {
-        phone, name: name.trim(), vehicleId: vehicle.id,
-        licenceNo: licenceNo.trim() || undefined, licenceExpiry: parseDate(licenceExpiry, 'Licence expiry') || undefined,
-      });
-    });
-    setBusy(false);
-    if (created) onCreated(created);
-  }
-
-  return (
-    <Sheet title="Add a driver" onClose={onClose} footer={<Button kind="plate" title="Add driver" onPress={save} busy={busy} />}>
-      <Muted>Check the originals in person first. The driver is added as not approved: upload the photo and documents on the next screen, then approve.</Muted>
-      <Field label="Mobile number" value={phone} onChangeText={setPhone} keyboardType="phone-pad" maxLength={13} placeholder="98765 43210" />
-      <Field label="Name" value={name} onChangeText={setName} maxLength={80} />
-      <Button kind="plain" title={vehicle ? `${vehicle.vehicleNumber} · ${vehicle.vehicleModel || vehicle.vehicleType}` : 'Choose a free vehicle'} onPress={() => setPicking(true)} />
-      <Field label="Licence number" value={licenceNo} onChangeText={setLicenceNo} autoCapitalize="characters" maxLength={40} style={{ marginTop: 12 }} />
-      <Field label="Licence expiry (YYYY-MM-DD)" value={licenceExpiry} onChangeText={setLicenceExpiry} placeholder="2030-12-31" maxLength={10} />
-      {picking && free.data ? (
-        <PickList
-          title="Choose a free vehicle"
-          items={free.data}
-          empty="No free vehicles. Add one in the Vehicles tab first."
-          onClose={() => setPicking(false)}
-          onPick={(v) => { setVehicle(v); setPicking(false); }}
-          render={(v) => (<><Text style={s.name}>{v.vehicleNumber}</Text><Muted>{v.vehicleModel || v.vehicleType} · {v.seats} seats</Muted></>)}
-        />
-      ) : null}
-    </Sheet>
-  );
-}
-
 const s = StyleSheet.create({
-  headBtn: { minHeight: 42, paddingHorizontal: 14 },
   search: { minHeight: 48, borderRadius: 12, paddingHorizontal: 14, fontSize: 16, color: C.ink, backgroundColor: C.fill },
   between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   name: { fontSize: 16, fontWeight: '800', color: C.ink },

@@ -6,8 +6,8 @@ Four parts that work together:
 |---|---|---|
 | Backend | `backend/` | Node.js, Express, PostgreSQL, Socket.IO. Bookings, fares, driver dispatch, OTP login, reports. |
 | Customer app | `mobile-customer/` | Android app (Expo / React Native) for customers: book, track and rate rides, share a trip, saved places. English and Tamil. Package `in.shanmugataxi.app`. |
-| Driver app | `mobile-driver/` | Android app for drivers (go online, accept rides, run trips, earnings) **and for the office**: an admin login opens the dispatcher screens (Rides, Drivers, Vehicles, Fares, Reports, Customers, live driver map). Package `in.shanmugataxi.driver`. |
-| Dispatcher panel (web) | `backend/public/admin/` | The same office tools as a web page for the office PC, served by the backend at `/admin/`. Still works alongside the driver app's office screens. |
+| Driver app | `mobile-driver/` | Android app for drivers (register, go online, accept rides, run trips, earnings) **and for the manager**: the admin login (**Manager login**) opens a small set of screens: **Today** (the rides going on and the drivers active today, read-only), **Drivers** (approve or reject new drivers when they join, and allocate their company vehicle), **Vehicles** (the company fleet and its RC and insurance) and **Account**. The manager does not take bookings, assign or cancel rides, or edit fares. Package `in.shanmugataxi.driver`. |
+| Dispatcher panel (web) | `backend/public/admin/` | A web page for the office PC, served by the backend at `/admin/`, for phone bookings, assigning rides, fares and reports. It uses the same admin login and backend as the manager screens in the driver app; the limits above apply to the phone app only, not to this panel or the backend. |
 
 The two apps are separate projects with their own package names, so they are built, published and updated separately. They share the backend and the same look, and a few files (`api.js`, `theme.js`, `i18n.js`, `components/ui.js`) are copied in both, so change them in both places.
 

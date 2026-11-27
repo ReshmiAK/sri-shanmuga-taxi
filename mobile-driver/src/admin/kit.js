@@ -232,7 +232,7 @@ function SourcePicker({ label, text, onPick, onClose }) {
 }
 
 // One row per document: uploaded or missing, with View and Upload buttons.
-export function DocRows({ docs, has, pathFor, onChanged, text: custom }) {
+export function DocRows({ docs, has, pathFor, onChanged, text: custom, readOnly }) {
   const text = { ...DOC_TEXT, ...custom };
   const [image, setImage] = useState(null);
   const [choosing, setChoosing] = useState(null); // the document being uploaded
@@ -253,7 +253,7 @@ export function DocRows({ docs, has, pathFor, onChanged, text: custom }) {
               <Pill text={busy === d.kind ? text.working : have ? text.uploaded : text.missing} tone={have ? 'good' : 'bad'} />
             </View>
             {have ? <Button kind="ghost" title={text.view} disabled={!!busy} onPress={() => work(d.kind, () => openDocument(pathFor(d), d.label, setImage))} style={s.small} /> : null}
-            <Button kind="plain" title={have ? text.replace : text.upload} disabled={!!busy} onPress={() => setChoosing(d)} style={s.small} />
+            {readOnly ? null : <Button kind="plain" title={have ? text.replace : text.upload} disabled={!!busy} onPress={() => setChoosing(d)} style={s.small} />}
           </View>
         );
       })}

@@ -19,7 +19,7 @@ export function Account({ embedded }) {
           <Muted>{user.role === 'admin' ? `${user.phone} · Manager` : user.phone}</Muted>
         </View>
       </View>
-      {user.driver ? (
+      {user.driver?.vehicleNumber ? (
         <View style={s.vehicle}>
           <View style={{ flex: 1 }}>
             <Muted>{t('vehicle')}</Muted>
