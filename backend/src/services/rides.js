@@ -189,10 +189,25 @@ function claimExclusively(fn) {
   return run;
 }
 
-function offerTo(candidates, ride, rideId, timeoutSec) {
+// A ride booked with no chosen vehicle type is stored at the cheapest quote. Each driver is shown the fare for
+// their own vehicle, which is what the ride will be repriced to if they accept (see applyAssignedVehicle).
+async function offerTo(candidates, ride, rideId, timeoutSec) {
+  let types = new Map(), rules = new Map();
+  if (ride.vehicle_type === 'any' && candidates.length) {
+    const ids = candidates.map((c) => c.id);
+    types = new Map((await db.query('SELECT user_id, vehicle_type FROM drivers WHERE user_id = ANY($1)', [ids])).rows.map((r) => [r.user_id, r.vehicle_type]));
+    rules = new Map((await db.query('SELECT * FROM fare_rules')).rows.map((r) => [r.vehicle_type, r]));
+  }
   for (const c of candidates) {
+    const rule = rules.get(types.get(c.id));
+    const shown = rule
+      ? { ...ride, fare_estimate: computeFare(rule, {
+          distanceKm: Number(ride.distance_km), tripType: ride.trip_type, roundTrip: ride.round_trip,
+          days: ride.days, when: ride.scheduled_at || ride.created_at,
+        }).fare }
+      : ride;
     rt.toUser(c.id, 'ride:offer', {
-      ride: present(ride, 'driver'),
+      ride: present(shown, 'driver'),
       pickupDistanceKm: round1(c.km),
       expiresInSec: timeoutSec,
     });
@@ -243,7 +258,7 @@ async function startPriority(rideId) {
   if (outcome.broadcast) return startBroadcast(rideId); // nobody free to give priority to right now; broadcast handles the wait/retry
 
   const { nearest, ride } = outcome;
-  offerTo([nearest], ride, rideId, cfg.priorityOfferTimeoutSec);
+  await offerTo([nearest], ride, rideId, cfg.priorityOfferTimeoutSec);
   const st = offers.get(rideId);
   st.timer = setTimeout(() => {
     rt.toUser(nearest.id, 'ride:offer_expired', { rideId });
@@ -289,7 +304,7 @@ async function startBroadcast(rideId) {
     return;
   }
   const { candidates, ride } = outcome;
-  offerTo(candidates, ride, rideId, cfg.offerTimeoutSec);
+  await offerTo(candidates, ride, rideId, cfg.offerTimeoutSec);
   st.timer = setTimeout(() => {
     for (const id of st.driverIds) rt.toUser(id, 'ride:offer_expired', { rideId });
     offers.delete(rideId);
@@ -710,7 +725,7 @@ async function requestDriver(rideId, customerId, driverId) {
   if (outcome.held) throw new HttpError(409, 'That driver just got another request. Please choose someone else.');
   if (outcome.gone) throw new HttpError(409, 'This ride is no longer waiting for a driver');
 
-  offerTo([{ id: driverId, km: pick.km }], outcome.ride, rideId, cfg.offerTimeoutSec);
+  await offerTo([{ id: driverId, km: pick.km }], outcome.ride, rideId, cfg.offerTimeoutSec);
   const st = offers.get(rideId);
   st.timer = setTimeout(() => {
     rt.toUser(driverId, 'ride:offer_expired', { rideId });

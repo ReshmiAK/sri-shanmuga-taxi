@@ -831,6 +831,9 @@ test('only the admin makes the first approve or reject decision on a new driver'
 
 test('a waiting customer can see free drivers nearby and ask one of them directly', async () => {
   const admin = await ok('POST', '/api/auth/admin-login', { phone: '9000000001', password: 'admin-pass-1' });
+  // Earlier tests can leave a ride still looking for a driver; its late offer would hold the drivers made here.
+  const disp = await dispatcherFor(admin);
+  for (const r of await ok('GET', '/api/admin/rides?status=requested', null, admin.token)) await api('POST', `/api/admin/rides/${r.id}/cancel`, {}, disp.token);
   const near = await addApprovedDriver(admin, { phone: '9000000791', name: 'Karthik Raj', vehicleType: 'sedan', vehicleNumber: 'TN29PK0001', vehicleModel: 'Dzire' });
   const far = await addApprovedDriver(admin, { phone: '9000000792', name: 'Murugan Selvam', vehicleType: 'sedan', vehicleNumber: 'TN29PK0002', vehicleModel: 'Etios' });
   const dNear = await loginWithOtp('9000000791');
@@ -872,8 +875,11 @@ test('a waiting customer can see free drivers nearby and ask one of them directl
   const offered = waitFor(farSocket, 'ride:offer');
   const req = await ok('POST', `/api/rides/${ride.id}/request-driver`, { driverId: far.id }, cust.token);
   assert.equal(req.driverId, far.id);
-  assert.equal((await offered).ride.id, ride.id);
+  const farOffer = (await offered).ride;
+  assert.equal(farOffer.id, ride.id);
+  assert.equal(farOffer.fareEstimate, list[1].fare, 'the offer shows the fare for this own vehicle of the driver');
   const accepted = await ok('POST', `/api/driver/rides/${ride.id}/accept`, {}, dFar.token);
+  assert.equal(accepted.fareEstimate, farOffer.fareEstimate, 'accepting does not change the fare');
   assert.equal(accepted.status, 'assigned');
   assert.equal(accepted.driverId, far.id);
 
