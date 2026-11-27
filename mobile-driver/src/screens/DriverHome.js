@@ -14,6 +14,14 @@ import { OFFICE_PHONE } from '../config';
 const call = (n) => Linking.openURL(`tel:${n}`);
 const navigateTo = (lat, lng) => Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`);
 
+const confirmLocationUse = (t) =>
+  new Promise((resolve) =>
+    Alert.alert(t('locDisclosureTitle'), t('locDisclosureBody'), [
+      { text: t('locDisclosureNo'), style: 'cancel', onPress: () => resolve(false) },
+      { text: t('locDisclosureOk'), onPress: () => resolve(true) },
+    ], { cancelable: false })
+  );
+
 function useNow(ms) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -97,6 +105,9 @@ export function DriverHome() {
         remember('offline');
         setOnline(false);
       } else {
+        // Google requires a plain explanation, before any permission prompt, of why location is used in the background.
+        const had = await Location.getBackgroundPermissionsAsync();
+        if (had.status !== 'granted' && !(await confirmLocationUse(t))) return;
         const perm = await Location.requestForegroundPermissionsAsync();
         if (perm.status !== 'granted') return Alert.alert('', t('locationNeeded'));
         const p = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
