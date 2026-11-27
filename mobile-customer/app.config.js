@@ -21,7 +21,6 @@ function hasFirebaseClient(file, pkg) {
 }
 
 // Values come from environment variables so no secret is committed.
-// GOOGLE_MAPS_ANDROID_KEY is baked into the app at build time.
 module.exports = {
   name: 'Sri Shanmuga Taxi',
   slug: 'shanmuga-taxi',
@@ -44,7 +43,6 @@ module.exports = {
   },
   plugins: [
     ['expo-location', { locationWhenInUsePermission: 'Your location is used to set the pickup point and show nearby cars.' }],
-    ['react-native-maps', { androidGoogleMapsApiKey: process.env.GOOGLE_MAPS_ANDROID_KEY || '' }],
     'expo-secure-store',
     ['expo-notifications', { color: '#F6C90E' }],
     // Test builds only (eas.json 'preview'): allow plain http so a phone can reach the backend on your Wi-Fi.

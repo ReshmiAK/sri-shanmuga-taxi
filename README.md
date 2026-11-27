@@ -154,9 +154,9 @@ The backend picks its routing source from `.env`:
 - `ROUTING_PROVIDER=osrm`: real road distance from OpenStreetMap data. The public demo server is for testing. Self-host it for production.
 - `GOOGLE_MAPS_API_KEY=...`: Google Distance Matrix for distance and Places for search. Most accurate for Tamil Nadu roads and landmarks, and billed per request after the free monthly credit. Check Google's current pricing page before launch.
 
-The customer and driver apps draw their maps with Google Maps SDK for Android, which needs `GOOGLE_MAPS_ANDROID_KEY` in `mobile/.env` at build time. Restrict both keys in Google Cloud (by app package and SHA-1 for the Android key, by server IP for the server key).
+The apps draw their maps with OpenStreetMap tiles (Leaflet in a web view), so they need no Google Maps key. Restrict the server key in Google Cloud by server IP.
 
-The dispatcher map uses OpenStreetMap tiles, which is fine for one or two office screens.
+OpenStreetMap's free tile server is for light use. If the apps get busy, switch to a paid tile provider.
 
 ## What is NOT built yet
 
