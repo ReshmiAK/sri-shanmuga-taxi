@@ -5,7 +5,7 @@ Paste these into the Play Console. Replace every `REPLACE-…`. Have a Tamil spe
 URLs (after the domain is live): privacy policy `https://YOUR-DOMAIN/privacy/`, account deletion `https://YOUR-DOMAIN/delete-account/`.
 Fill in the contact email, phone and address at the bottom of `backend/public/privacy/index.html`.
 
-## Customer app: Sri Shanmuga Taxi (`in.shanmugataxi.customer`)
+## Customer app: Sri Shanmuga Taxi (`in.shanmugataxi.app`)
 
 **Title (30):** Sri Shanmuga Taxi
 
