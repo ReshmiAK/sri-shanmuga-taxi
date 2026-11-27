@@ -7,6 +7,7 @@ const { HttpError, camelize } = require('../utils');
 const { z, phone } = require('./schemas');
 const push = require('../services/push');
 const rt = require('../realtime');
+const accounts = require('../services/accounts');
 
 const router = express.Router();
 
@@ -89,6 +90,27 @@ router.post('/auth/admin-login', async (req, res) => {
     throw new HttpError(403, 'Dispatchers sign in on the office computer, not in the driver app.');
   }
   res.json({ token: sign(user), user: await profile(user) });
+});
+
+/* ------------------------------------------------------ delete my account */
+
+// Used by both apps (Account tab) and by the public page /delete-account. The person proves the phone number is
+// theirs with an OTP, so no login is needed and a stolen phone cannot delete the account without the SIM.
+router.post('/auth/delete-account/send-otp', async (req, res) => {
+  const { phone: p } = z.object({ phone }).parse(req.body);
+  // The same answer for a number we do not know, so this cannot be used to find out who has an account.
+  if (!(await accounts.findDeletable(p))) return res.json({ ok: true });
+  const devOtp = await sendOtp(p);
+  res.json({ ok: true, ...(devOtp ? { devOtp } : {}) });
+});
+
+router.post('/auth/delete-account', async (req, res) => {
+  const body = z.object({ phone, otp: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code') }).parse(req.body);
+  await checkOtp(body.phone, body.otp);
+  const user = await accounts.findDeletable(body.phone);
+  if (!user) throw new HttpError(404, 'No account found for this number');
+  await accounts.deleteAccount(user.id);
+  res.json({ ok: true });
 });
 
 router.get('/me', requireAuth(), async (req, res) => res.json(await profile(req.user)));

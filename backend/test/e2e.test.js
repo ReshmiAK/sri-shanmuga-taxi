@@ -1037,3 +1037,64 @@ test('the manager (admin) and the dispatcher each do only their own job', async 
   assert.equal((await api('POST', '/api/admin/dispatchers', { phone: '9000000998', name: 'Short', password: 'abc' }, admin.token)).status, 400);
   assert.equal((await api('POST', '/api/admin/dispatchers', { phone: '9000000990', name: 'Again', password: 'another-pass-1' }, admin.token)).status, 409);
 });
+
+test('a customer or a driver can delete their own account; the trips stay, without names or numbers', async () => {
+  const admin = await ok('POST', '/api/auth/admin-login', { phone: '9000000001', password: 'admin-pass-1' });
+  const disp = await dispatcherFor(admin);
+  const askOtp = async (phone) => (await ok('POST', '/api/auth/delete-account/send-otp', { phone })).devOtp;
+  const remove = (phone, otp) => api('POST', '/api/auth/delete-account', { phone, otp });
+
+  // Unknown numbers and office numbers get the same quiet answer and no code, so this cannot reveal who has an account.
+  assert.equal(await askOtp('9000000899'), undefined);
+  assert.equal(await askOtp('9000000001'), undefined);
+  assert.equal((await remove('9000000001', '123456')).status, 400);
+  assert.equal((await db.query(`SELECT is_active FROM users WHERE phone = '9000000001'`)).rows[0].is_active, true, 'the admin is untouched');
+
+  // --- a customer with a saved place, a push token and a ride
+  const cust = await loginWithOtp('9000000841', 'Leaving Customer');
+  await ok('PUT', '/api/me/places/Home', { address: 'My house', lat: 12.13, lng: 78.16 }, cust.token);
+  await ok('POST', '/api/me/push-token', { token: 'x'.repeat(40) }, cust.token);
+  const ride = await ok('POST', '/api/rides', { pickup: PICKUP, drop: DROP, vehicleType: 'sedan' }, cust.token);
+
+  // A ride in progress blocks it, and the account is still there afterwards.
+  assert.equal((await remove('9000000841', await askOtp('9000000841'))).status, 409);
+  assert.equal((await api('GET', '/api/me', null, cust.token)).status, 200);
+
+  await ok('POST', `/api/admin/rides/${ride.id}/cancel`, { reason: 'leaving' }, disp.token);
+  await db.query(`DELETE FROM otps WHERE phone = '9000000841'`); // stands in for the 30 s wait before a new code
+  const code = await askOtp('9000000841');
+  assert.equal((await remove('9000000841', code === '000000' ? '111111' : '000000')).status, 400, 'a wrong code is refused');
+  assert.equal((await remove('9000000841', code)).status, 200);
+
+  // Signed out everywhere; personal details gone; the trip stays without them.
+  assert.equal((await api('GET', '/api/me', null, cust.token)).status, 401);
+  const trip = (await db.query('SELECT customer_name, customer_phone, notes, share_token, status, fare_estimate FROM rides WHERE id = $1', [ride.id])).rows[0];
+  assert.equal(trip.customer_name, 'Deleted user');
+  assert.equal(trip.customer_phone, 'deleted');
+  assert.equal(trip.notes, null);
+  assert.equal(trip.status, 'cancelled');
+  assert.ok(Number(trip.fare_estimate) > 0, 'the fare is kept for the accounts');
+  assert.equal((await db.query('SELECT 1 FROM saved_places WHERE user_id = $1', [cust.user.id])).rowCount, 0);
+  assert.equal((await db.query('SELECT 1 FROM push_tokens WHERE user_id = $1', [cust.user.id])).rowCount, 0);
+  const left = (await db.query('SELECT phone, name, is_active FROM users WHERE id = $1', [cust.user.id])).rows[0];
+  assert.deepEqual(left, { phone: `deleted-${cust.user.id}`, name: 'Deleted user', is_active: false });
+  const again = await loginWithOtp('9000000841', 'Back Again'); // the number is free to sign up again, as a new person
+  assert.notEqual(again.user.id, cust.user.id);
+
+  // --- an approved driver with documents and a vehicle
+  const d = await addApprovedDriver(admin, { phone: '9000000842', name: 'Leaving Driver', vehicleType: 'sedan', vehicleNumber: 'TN29DL0001' });
+  const driver = await loginWithOtp('9000000842');
+  await ok('POST', '/api/driver/status', { online: true, lat: 12.13, lng: 78.16 }, driver.token);
+  assert.equal((await remove('9000000842', await askOtp('9000000842'))).status, 200);
+  assert.equal((await api('GET', '/api/me', null, driver.token)).status, 401);
+  assert.equal((await db.query('SELECT 1 FROM drivers WHERE user_id = $1', [d.id])).rowCount, 0);
+  assert.equal((await db.query('SELECT 1 FROM driver_documents WHERE driver_id = $1', [d.id])).rowCount, 0);
+  const free = await ok('GET', '/api/admin/vehicles?free=1', null, admin.token);
+  assert.ok(free.some((v) => v.vehicleNumber === 'TN29DL0001'), 'the vehicle is free again');
+  assert.ok(!(await ok('GET', '/api/admin/drivers', null, admin.token)).some((x) => x.id === d.id), 'gone from the manager\'s list');
+
+  // The public page that the Play Store links to.
+  const page = await fetch(`${base}/delete-account/`);
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /Delete your account/);
+});

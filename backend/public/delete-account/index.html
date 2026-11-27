@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Delete your account · Sri Shanmuga Call Taxi</title>
+  <style>
+    :root { --ink:#0B0B0B; --muted:#5B6470; --line:#D6DAE0; --bg:#F4F5F7; --card:#fff; --plate:#F6C90E; --alert:#C93B32; --ok:#1F8A5B; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 24px 16px 48px; }
+    main { max-width: 560px; margin: 0 auto; display: grid; gap: 18px; }
+    .plate { justify-self: start; font-weight: 800; letter-spacing: .08em; background: var(--plate); border: 2px solid #14171C; border-radius: 6px; padding: 3px 12px; }
+    h1 { margin: 0; font-size: 28px; line-height: 1.15; }
+    h2 { margin: 0 0 6px; font-size: 16px; }
+    .ta { color: var(--muted); font-size: 15px; margin: 0; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; display: grid; gap: 12px; }
+    ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+    label { display: grid; gap: 6px; font-weight: 600; font-size: 14px; }
+    input { font: inherit; min-height: 48px; border-radius: 10px; border: 1px solid var(--line); padding: 0 14px; background: #fff; color: var(--ink); }
+    button { font: inherit; font-weight: 700; min-height: 50px; border-radius: 10px; border: 0; padding: 0 18px; cursor: pointer; background: var(--ink); color: #fff; }
+    button.danger { background: var(--alert); }
+    button.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+    button:disabled { opacity: .5; cursor: default; }
+    .msg { min-height: 1.4em; font-size: 14px; }
+    .msg.err { color: var(--alert); } .msg.ok { color: var(--ok); font-weight: 600; }
+    .muted { color: var(--muted); font-size: 14px; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+<main>
+  <span class="plate">TN 29</span>
+  <div>
+    <h1>Delete your account</h1>
+    <p class="ta">உங்கள் கணக்கை நீக்கவும்</p>
+  </div>
+  <p>This page is for customers and drivers of the <b>Sri Shanmuga Taxi</b> and <b>Sri Shanmuga Driver</b> apps. You can also do this inside either app: <b>Account</b> tab, then <b>Delete my account</b>.</p>
+
+  <section class="card">
+    <div>
+      <h2>What is deleted</h2>
+      <ul>
+        <li>Your name and phone number.</li>
+        <li>Your saved places (Home, Work and others) and your notification settings.</li>
+        <li>For a driver: your photo, driving licence and licence details, and your vehicle assignment.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>What we keep</h2>
+      <ul>
+        <li>The trips themselves (date, fare, distance and addresses), <b>without your name or phone number</b>. Drivers' earnings and our accounts depend on them, and the other person on a trip still sees it in their own history.</li>
+      </ul>
+    </div>
+    <p class="muted">Deleting cannot be undone. If you have a ride in progress, finish or cancel it first. Afterwards you can sign up again with the same number as a brand new account.</p>
+    <p class="ta">உங்கள் பெயர், தொலைபேசி எண், சேமித்த இடங்கள் (ஓட்டுநருக்கு புகைப்படம், உரிமம்) நீக்கப்படும். பயணப் பதிவுகள் உங்கள் பெயர் அல்லது எண் இல்லாமல் வைக்கப்படும். இதை மீட்க முடியாது.</p>
+  </section>
+
+  <form id="step1" class="card" autocomplete="off">
+    <label>Mobile number
+      <input id="phone" inputmode="numeric" placeholder="10-digit number you use in the app" required>
+    </label>
+    <button id="send" type="submit">Send me a code</button>
+    <p id="m1" class="msg" role="alert"></p>
+  </form>
+
+  <form id="step2" class="card" autocomplete="off" hidden>
+    <p>We sent a 6-digit code by SMS to <b id="shown"></b>. Enter it to confirm that this number is yours.</p>
+    <label>6-digit code
+      <input id="otp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required>
+    </label>
+    <button id="del" class="danger" type="submit">Delete my account permanently</button>
+    <button id="back" class="ghost" type="button">Use a different number</button>
+    <p id="m2" class="msg" role="alert"></p>
+  </form>
+
+  <section id="done" class="card" hidden>
+    <h2>Your account was deleted</h2>
+    <p>Your details are gone and you have been signed out everywhere. Thank you for riding with us.</p>
+  </section>
+</main>
+
+<script>
+  'use strict';
+  var $ = function (s) { return document.querySelector(s); };
+  var phone = '';
+
+  async function post(path, body) {
+    var res = await fetch('/api/auth' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    var data = await res.json().catch(function () { return null; });
+    if (!res.ok) throw new Error((data && data.error) || 'Something went wrong. Please try again.');
+    return data;
+  }
+  function say(id, text, kind) { var el = $(id); el.textContent = text; el.className = 'msg' + (kind ? ' ' + kind : ''); }
+
+  $('#step1').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    say('#m1', '');
+    phone = $('#phone').value.replace(/\D/g, '').slice(-10);
+    if (phone.length !== 10) return say('#m1', 'Enter your 10-digit mobile number.', 'err');
+    $('#send').disabled = true;
+    try {
+      await post('/delete-account/send-otp', { phone: phone });
+      $('#shown').textContent = '+91 ' + phone;
+      $('#step1').hidden = true;
+      $('#step2').hidden = false;
+      $('#otp').focus();
+    } catch (err) {
+      say('#m1', err.message, 'err');
+    } finally {
+      $('#send').disabled = false;
+    }
+  });
+
+  $('#step2').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    say('#m2', '');
+    $('#del').disabled = true;
+    try {
+      await post('/delete-account', { phone: phone, otp: $('#otp').value.trim() });
+      $('#step2').hidden = true;
+      $('#done').hidden = false;
+    } catch (err) {
+      say('#m2', err.message, 'err');
+      $('#del').disabled = false;
+    }
+  });
+
+  $('#back').addEventListener('click', function () {
+    $('#step2').hidden = true;
+    $('#step1').hidden = false;
+    $('#otp').value = '';
+    say('#m2', '');
+  });
+</script>
+</body>
+</html>

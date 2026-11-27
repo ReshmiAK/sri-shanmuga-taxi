@@ -31,6 +31,7 @@ function init(httpServer) {
   return io;
 }
 
+const disconnectUser = (id) => io && id && io.in(`user:${id}`).disconnectSockets(true);
 const toUser = (id, event, payload) => io && id && io.to(`user:${id}`).emit(event, payload);
 const toAdmins = (event, payload) => io && io.to('admins').emit(event, payload);
 
@@ -65,4 +66,4 @@ async function handleLocation(driverId, p) {
   }
 }
 
-module.exports = { init, toUser, toAdmins, handleLocation };
+module.exports = { init, toUser, toAdmins, disconnectUser, handleLocation };

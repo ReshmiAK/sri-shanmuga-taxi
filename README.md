@@ -118,6 +118,8 @@ Set `PUBLIC_URL` in `backend/.env` to your server's public address so the links 
 
 Step by step, with the nginx, pm2, backup and update files: **[deploy/DEPLOY.md](deploy/DEPLOY.md)**. The table below is the short version.
 
+**Account deletion** (required by Google Play): customers and drivers can delete their account from the Account tab in either app, or on the public page `/delete-account` (link this URL in the Play Console). A one-time code sent to the phone proves ownership. Name, phone, saved places and driver documents are removed; past trips are kept without name or number.
+
 | What | Notes |
 |---|---|
 | Server | A small VPS in India (for example a Mumbai region) runs everything. Use `pm2` to keep the backend running and nginx with a free Let's Encrypt certificate in front of it. Release builds of the app need `https://`. |

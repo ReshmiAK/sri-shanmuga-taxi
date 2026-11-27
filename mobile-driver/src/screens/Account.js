@@ -1,13 +1,16 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSession } from '../session';
 import { C } from '../theme';
 import { Button, Muted, Plate, Seg } from '../components/ui';
+import { DeleteAccount } from '../components/DeleteAccount';
 
 export function Account({ embedded }) {
   const { t, user, lang, setLang, logout } = useSession();
   const insets = useSafeAreaInsets();
+  const [deleting, setDeleting] = useState(false);
+  const canDelete = user.role === 'customer' || user.role === 'driver';
   const initial = (user.name || user.phone || '?').trim().charAt(0).toUpperCase();
   const body = (
     <>
@@ -33,6 +36,8 @@ export function Account({ embedded }) {
         <Seg value={lang} onChange={setLang} options={[{ value: 'en', label: 'English' }, { value: 'ta', label: 'தமிழ்' }]} />
       </View>
       <Button kind="danger" title={t('logout')} onPress={logout} />
+      {canDelete ? <Button kind="ghost" title={t('deleteAccount')} onPress={() => setDeleting(true)} /> : null}
+      {deleting ? <DeleteAccount onClose={() => setDeleting(false)} /> : null}
     </>
   );
   if (embedded) return <View style={{ gap: 18 }}>{body}</View>;

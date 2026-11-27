@@ -32,6 +32,8 @@ function createApp() {
   app.use('/api/admin', require('./routes/admin'));
 
   app.use('/admin', express.static(path.join(__dirname, '../public/admin')));
+  // The page to link from the Play Store ("delete account" URL): anyone can ask for their account to be deleted.
+  app.use('/delete-account', express.static(path.join(__dirname, '../public/delete-account')));
   // The shared-trip page. Every /t/<token> serves the same file; it reads the token from its own address.
   app.get('/t/:token', (_req, res) => {
     res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow' });

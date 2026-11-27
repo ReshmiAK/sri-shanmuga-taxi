@@ -5,6 +5,7 @@ import { api } from '../api';
 import { useSession } from '../session';
 import { C, inr, stamp } from '../theme';
 import { Button, Muted, Plate, Seg } from '../components/ui';
+import { DeleteAccount } from '../components/DeleteAccount';
 
 // Status pill colours: finished trips are calm, cancelled ones are red, live ones are dark.
 const TONE = {
@@ -80,6 +81,8 @@ export function Trips({ onRepeat }) {
 export function Account() {
   const { t, user, lang, setLang, logout } = useSession();
   const insets = useSafeAreaInsets();
+  const [deleting, setDeleting] = useState(false);
+  const canDelete = user.role === 'customer' || user.role === 'driver';
   const initial = (user.name || user.phone || '?').trim().charAt(0).toUpperCase();
   return (
     <ScrollView style={{ flex: 1, backgroundColor: C.bg }} contentContainerStyle={{ padding: 16, paddingTop: insets.top + 16, gap: 18 }}>
@@ -96,6 +99,8 @@ export function Account() {
         <Seg value={lang} onChange={setLang} options={[{ value: 'en', label: 'English' }, { value: 'ta', label: 'தமிழ்' }]} />
       </View>
       <Button kind="danger" title={t('logout')} onPress={logout} />
+      {canDelete ? <Button kind="ghost" title={t('deleteAccount')} onPress={() => setDeleting(true)} /> : null}
+      {deleting ? <DeleteAccount onClose={() => setDeleting(false)} /> : null}
     </ScrollView>
   );
 }
