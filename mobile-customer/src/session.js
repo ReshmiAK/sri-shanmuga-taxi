@@ -3,12 +3,15 @@ import { AppState } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { io } from 'socket.io-client';
 import { API_URL, loadServerUrl } from './config';
-import { api, setToken, setUnauthorizedHandler } from './api';
+import { api, setApiLanguage, setToken, setUnauthorizedHandler } from './api';
 import { STRINGS } from './i18n';
 import { registerPush, unregisterPush, watchPush } from './push';
 
 const Ctx = createContext(null);
 export const useSession = () => useContext(Ctx);
+// The driver's live position changes every few seconds, so it is kept apart from the rest of the session.
+const PosCtx = createContext(null);
+export const useDriverPos = () => useContext(PosCtx);
 
 const LIVE = ['requested', 'assigned', 'arrived', 'started'];
 const MISSED_WINDOW_MS = 6 * 60 * 60 * 1000;
@@ -23,6 +26,7 @@ export function SessionProvider({ children }) {
   const socketRef = useRef(null);
 
   const t = useCallback((k) => STRINGS[lang][k] ?? STRINGS.en[k] ?? k, [lang]);
+  useEffect(() => setApiLanguage(lang), [lang]);
 
   const setLang = useCallback(async (l) => {
     setLangState(l);
@@ -119,7 +123,7 @@ export function SessionProvider({ children }) {
 
   const value = useMemo(
     () => ({
-      booting, user, setUser, lang, setLang, t, ride, setRide, driverPos, repeatDrop, setRepeatDrop,
+      booting, user, setUser, lang, setLang, t, ride, setRide, repeatDrop, setRepeatDrop,
       socket: socketRef, login, logout, refreshRide,
       dismissRide: () => {
         if (ride) SecureStore.setItemAsync('dismissedRide', String(ride.id)).catch(() => {});
@@ -127,7 +131,11 @@ export function SessionProvider({ children }) {
         setDriverPos(null);
       },
     }),
-    [booting, user, lang, setLang, t, ride, driverPos, repeatDrop, login, logout, refreshRide]
+    [booting, user, lang, setLang, t, ride, repeatDrop, login, logout, refreshRide]
   );
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={value}>
+      <PosCtx.Provider value={driverPos}>{children}</PosCtx.Provider>
+    </Ctx.Provider>
+  );
 }

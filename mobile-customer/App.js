@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, BackHandler, KeyboardAvoidingView, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { SessionProvider, useSession } from './src/session';
@@ -9,11 +9,22 @@ import { RideScreen } from './src/screens/RideScreen';
 import { Account, Trips } from './src/screens/Account';
 import { Button, Muted } from './src/components/ui';
 import { C } from './src/theme';
+import { ErrorBoundary } from './src/components/ErrorBoundary';
 
 function Shell() {
   const { t, user, ride } = useSession();
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState('book');
+
+  // Back from Trips or Account returns to Book instead of closing the app.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (tab === 'book') return false;
+      setTab('book');
+      return true;
+    });
+    return () => sub.remove();
+  }, [tab]);
 
   const tabs = [['book', t('book')], ['trips', t('trips')], ['account', t('account')]];
 
@@ -65,11 +76,13 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-        <SessionProvider>
-          <Root />
-        </SessionProvider>
-      </KeyboardAvoidingView>
+      <ErrorBoundary>
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+          <SessionProvider>
+            <Root />
+          </SessionProvider>
+        </KeyboardAvoidingView>
+      </ErrorBoundary>
     </SafeAreaProvider>
   );
 }

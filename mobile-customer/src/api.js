@@ -5,7 +5,16 @@ let onUnauthorized = () => {};
 export const setToken = (t) => {
   token = t;
 };
-export const authHeader = () => (token ? { Authorization: `Bearer ${token}` } : {});
+let language = 'en';
+export const setApiLanguage = (l) => {
+  language = l;
+};
+const NO_NET = {
+  en: 'No internet connection. Check your network and try again.',
+  ta: 'இணைய இணைப்பு இல்லை. நெட்வொர்க்கை சரிபார்த்து மீண்டும் முயற்சிக்கவும்.',
+};
+// The server answers in Tamil when asked for Tamil (see backend/src/errors-ta.js).
+export const authHeader = () => ({ 'Accept-Language': language, ...(token ? { Authorization: `Bearer ${token}` } : {}) });
 export const setUnauthorizedHandler = (fn) => {
   onUnauthorized = fn;
 };
@@ -22,7 +31,7 @@ async function request(method, path, body) {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new Error('No internet connection. Check your network and try again.');
+    throw new Error(NO_NET[language] || NO_NET.en);
   } finally {
     clearTimeout(timer);
   }

@@ -3,7 +3,7 @@ import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, Share, StyleS
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LiveMap } from '../components/LiveMap';
 import { api } from '../api';
-import { useSession } from '../session';
+import { useDriverPos, useSession } from '../session';
 import { useRoutePath } from '../useRoutePath';
 import { API_URL, OFFICE_PHONE, SERVICE_CENTER } from '../config';
 import { C, inr } from '../theme';
@@ -13,7 +13,8 @@ import { DriverSuggestions } from '../components/DriverSuggestions';
 const call = (n) => Linking.openURL(`tel:${n}`);
 
 export function RideScreen() {
-  const { t, ride, setRide, driverPos, dismissRide } = useSession();
+  const { t, ride, setRide, dismissRide } = useSession();
+  const driverPos = useDriverPos();
   const insets = useSafeAreaInsets();
   const { height: screenH } = useWindowDimensions();
   const mapRef = useRef(null);

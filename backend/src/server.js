@@ -5,6 +5,7 @@ const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const cfg = require('./config');
+const { translate } = require('./errors-ta');
 const db = require('./db');
 const realtime = require('./realtime');
 const rides = require('./services/rides');
@@ -45,17 +46,19 @@ function createApp() {
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
 
   // eslint-disable-next-line no-unused-vars
-  app.use((err, _req, res, _next) => {
+  app.use((err, req, res, _next) => {
+    // Customers and drivers who chose Tamil get the message in Tamil where we have it.
+    const say = (m) => translate(m, req.headers['accept-language']);
     if (err?.issues) {
       const i = err.issues[0];
       const where = i.path?.length && i.code !== 'custom' ? `${i.path.join('.')}: ` : '';
       return res.status(400).json({ error: `${where}${i.message}` });
     }
-    if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
-    if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'File is too large (3 MB maximum)' });
+    if (err instanceof HttpError) return res.status(err.status).json({ error: say(err.message) });
+    if (err?.type === 'entity.too.large') return res.status(413).json({ error: say('File is too large (3 MB maximum)') });
     if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON' });
     console.error(err);
-    res.status(500).json({ error: 'Something went wrong on our side' });
+    res.status(500).json({ error: say('Something went wrong on our side') });
   });
   return app;
 }

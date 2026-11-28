@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, BackHandler, KeyboardAvoidingView, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { SessionProvider, useSession } from './src/session';
@@ -9,11 +9,22 @@ import { Account } from './src/screens/Account';
 import { AdminApp } from './src/admin/AdminApp';
 import { Button, Muted } from './src/components/ui';
 import { C } from './src/theme';
+import { ErrorBoundary } from './src/components/ErrorBoundary';
 
 function DriverShell() {
   const { t } = useSession();
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState('drive');
+  // Back from Earnings or Account returns to Drive instead of closing the app.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (tab === 'drive') return false;
+      setTab('drive');
+      return true;
+    });
+    return () => sub.remove();
+  }, [tab]);
+
   const tabs = [['drive', t('drive')], ['earn', t('earnings')], ['account', t('account')]];
 
   let body;
@@ -62,11 +73,13 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-        <SessionProvider>
-          <Root />
-        </SessionProvider>
-      </KeyboardAvoidingView>
+      <ErrorBoundary>
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+          <SessionProvider>
+            <Root />
+          </SessionProvider>
+        </KeyboardAvoidingView>
+      </ErrorBoundary>
     </SafeAreaProvider>
   );
 }

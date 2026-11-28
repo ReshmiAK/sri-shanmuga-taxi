@@ -176,7 +176,7 @@ function OfferPopup({ offer, secondsLeft, onAccept, onReject }) {
   ].filter(Boolean);
 
   return (
-    <Modal visible transparent animationType="slide" statusBarTranslucent onRequestClose={onReject}>
+    <Modal visible transparent animationType="slide" statusBarTranslucent onRequestClose={() => {}}>
       <View style={s.popBackdrop}>
         <View style={[s.popCard, { paddingBottom: Math.max(insets.bottom, 12) + 14 }]}>
           <View style={s.popBarTrack}>

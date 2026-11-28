@@ -1125,3 +1125,20 @@ test('a customer or a driver can delete their own account; the trips stay, witho
   assert.equal(page.status, 200);
   assert.match(await page.text(), /Delete your account/);
 });
+
+test('error messages come back in Tamil only when the app asks for Tamil', async () => {
+  const phone = '9000000881';
+  await ok('POST', '/api/auth/send-otp', { phone });
+  const ask = (lang) =>
+    fetch(`${base}/api/auth/verify-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(lang ? { 'Accept-Language': lang } : {}) },
+      body: JSON.stringify({ phone, otp: '000001' }),
+    }).then(async (r) => ({ status: r.status, body: await r.json() }));
+  const en = await ask();
+  assert.equal(en.status, 400);
+  assert.equal(en.body.error, 'Wrong OTP');
+  assert.equal((await ask('en-IN')).body.error, 'Wrong OTP');
+  assert.equal((await ask('ta')).body.error, 'தவறான OTP');
+  assert.equal((await ask('ta-IN,ta;q=0.9')).body.error, 'தவறான OTP');
+});

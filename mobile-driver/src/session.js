@@ -3,7 +3,7 @@ import { Alert, AppState, Vibration } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { io } from 'socket.io-client';
 import { API_URL, loadServerUrl } from './config';
-import { api, setToken, setUnauthorizedHandler } from './api';
+import { api, setApiLanguage, setToken, setUnauthorizedHandler } from './api';
 import { STRINGS } from './i18n';
 import { registerPush, unregisterPush, watchPush } from './push';
 import { stopTracking } from './tracking';
@@ -23,6 +23,7 @@ export function SessionProvider({ children }) {
   const listeners = useRef(new Set()); // office screens subscribe here to live events
 
   const t = useCallback((k) => STRINGS[lang][k] ?? STRINGS.en[k] ?? k, [lang]);
+  useEffect(() => setApiLanguage(lang), [lang]);
 
   const setLang = useCallback(async (l) => {
     setLangState(l);

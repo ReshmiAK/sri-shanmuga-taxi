@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LiveMap } from '../components/LiveMap';
 import { PlacePicker } from '../components/PlacePicker';
@@ -187,6 +187,18 @@ export function CustomerHome() {
     mapRef.current?.flyTo(p.lat, p.lng, 16);
     closePickupSearch();
   }
+
+  // Android Back steps out one level at a time: a picker, the pickup box, search results, then the fare screen.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (picker) { setPicker(null); return true; }
+      if (editingPickup) { closePickupSearch(); return true; }
+      if (stage === 'options') { back(); return true; }
+      if (query) { setQuery(''); setResults(null); Keyboard.dismiss(); return true; }
+      return false;
+    });
+    return () => sub.remove();
+  });
 
   // Changing the pickup or the drop after the route was chosen keeps everything else (trip type, time, payment).
   function pickNewPickup(p) {
