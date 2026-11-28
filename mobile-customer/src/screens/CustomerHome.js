@@ -316,12 +316,15 @@ export function CustomerHome() {
 
   return (
     <View style={{ flex: 1 }}>
-      <LiveMap ref={mapRef} markers={markers} route={path?.points} onMove={stage === 'home' ? onRegionDone : undefined} />
+      <LiveMap ref={mapRef} markers={markers} route={path?.points} onMove={stage === 'home' ? onRegionDone : undefined} bottomPad={stage === 'home' ? sheetH : 0} />
 
       {stage === 'home' && (
-        <View pointerEvents="none" style={s.pinWrap}>
-          <View style={s.pin} />
-          <View style={s.pinStem} />
+        <View pointerEvents="none" style={[s.pinWrap, { bottom: sheetH }]}>
+          <View style={s.pinBox}>
+            <View style={s.pin} />
+            <View style={s.pinStem} />
+            <View style={s.pinTip} />
+          </View>
         </View>
       )}
 
@@ -527,9 +530,12 @@ export function CustomerHome() {
 const SHADOW = { shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 6 };
 
 const s = StyleSheet.create({
-  pinWrap: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
-  pin: { width: 24, height: 24, borderRadius: 12, backgroundColor: C.ink, borderWidth: 4, borderColor: '#fff', marginBottom: 44, ...SHADOW },
-  pinStem: { position: 'absolute', width: 3, height: 24, backgroundColor: C.ink, marginTop: 0 },
+  // The tip of the pin is the middle of the map that the sheet leaves visible, which is the pickup point.
+  pinWrap: { position: 'absolute', left: 0, right: 0, top: 0, alignItems: 'center', justifyContent: 'center' },
+  pinBox: { alignItems: 'center', marginBottom: 46 },
+  pin: { width: 26, height: 26, borderRadius: 13, backgroundColor: C.ink, borderWidth: 5, borderColor: '#fff', ...SHADOW },
+  pinStem: { width: 4, height: 16, backgroundColor: C.ink, marginTop: -2 },
+  pinTip: { width: 10, height: 4, borderRadius: 2, backgroundColor: 'rgba(0,0,0,0.25)', marginTop: 0 },
   pickupCard: { position: 'absolute', left: 12, right: 12, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#fff', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, ...SHADOW },
   pickupDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: C.green },
   pickupLabel: { fontSize: 12, color: C.muted, fontWeight: '600' },

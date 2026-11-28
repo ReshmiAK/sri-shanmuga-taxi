@@ -23,7 +23,8 @@ html,body,#m{margin:0;height:100%;background:#eef0f3}
 var post=function(o){window.ReactNativeWebView.postMessage(JSON.stringify(o))};
 var map=L.map('m',{zoomControl:false,attributionControl:true}).setView([12.1277,78.1579],15);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
-var marks={},quiet=false;
+var marks={},quiet=false,pad=0;
+function vc(){var s=map.getSize();return map.containerPointToLatLng([s.x/2,(s.y-pad)/2])}
 function icon(k){
   if(k==='car')return L.divIcon({className:'',html:'<div class="car">🚕</div>',iconSize:[28,28],iconAnchor:[14,14]});
   if(k==='driver')return L.divIcon({className:'',html:'<div class="driver">🚕</div>',iconSize:[34,34],iconAnchor:[17,17]});
@@ -71,17 +72,18 @@ window.setRoute=function(pts){
   casing=L.polyline(pts,{color:'#fff',weight:9,opacity:.9,lineCap:'round',lineJoin:'round',interactive:false}).addTo(map);
   line=L.polyline(pts,{color:'#2f6fed',weight:5,opacity:1,lineCap:'round',lineJoin:'round',interactive:false}).addTo(map);
 };
-window.flyTo=function(lat,lng,z){quiet=true;map.setView([lat,lng],z||16,{animate:true});setTimeout(function(){quiet=false},700)};
+window.setPad=function(p){pad=p||0;var c=vc();post({t:'move',lat:c.lat,lng:c.lng})};
+window.flyTo=function(lat,lng,z){quiet=true;z=z||16;var p=map.project([lat,lng],z);p.y+=pad/2;map.setView(map.unproject(p,z),z,{animate:true});setTimeout(function(){quiet=false},700)};
 window.fit=function(pts,pad){
   if(!pts.length)return;quiet=true;
   map.fitBounds(L.latLngBounds(pts.map(function(p){return[p.lat,p.lng]})),{paddingTopLeft:[40,pad.top],paddingBottomRight:[40,pad.bottom],maxZoom:16,animate:true});
   setTimeout(function(){quiet=false},700);
 };
-map.on('moveend',function(){var c=map.getCenter();post({t:'move',lat:c.lat,lng:c.lng})});
-post({t:'ready'});var c0=map.getCenter();post({t:'move',lat:c0.lat,lng:c0.lng});
+map.on('moveend',function(){var c=vc();post({t:'move',lat:c.lat,lng:c.lng})});
+post({t:'ready'});var c0=vc();post({t:'move',lat:c0.lat,lng:c0.lng});
 </script></body></html>`;
 
-export const LiveMap = forwardRef(function LiveMap({ markers = [], route, onMove, style }, ref) {
+export const LiveMap = forwardRef(function LiveMap({ markers = [], route, onMove, style, bottomPad = 0 }, ref) {
   const web = useRef(null);
   const ready = useRef(false);
   const latest = useRef(markers);
@@ -107,6 +109,11 @@ export const LiveMap = forwardRef(function LiveMap({ markers = [], route, onMove
   useEffect(() => {
     push();
   }, [key, push]);
+
+  // How much of the bottom of the map is covered by the sheet: the pickup pin sits in the middle of what is left.
+  useEffect(() => {
+    run(`window.setPad(${Math.round(bottomPad)})`);
+  }, [bottomPad, run]);
 
   // `route` is an array of [lat, lng]; null or empty clears the line.
   const routeKey = route ? route.length + ':' + route[0]?.join() + ':' + route[route.length - 1]?.join() : '';
