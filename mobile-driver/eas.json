@@ -10,9 +10,10 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "http://10.101.5.107:4000",
+        "EXPO_PUBLIC_API_URL": "http://10.187.142.107:4000",
         "EXPO_PUBLIC_OFFICE_PHONE": "REPLACE-WITH-OFFICE-PHONE",
-        "ALLOW_CLEARTEXT": "true"
+        "ALLOW_CLEARTEXT": "true",
+        "EXPO_PUBLIC_ALLOW_SERVER_CHANGE": "true"
       }
     },
     "production": {

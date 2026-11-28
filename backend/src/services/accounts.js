@@ -37,6 +37,7 @@ async function deleteAccount(userId) {
 
     await c.query('DELETE FROM push_tokens WHERE user_id = $1', [userId]);
     await c.query('DELETE FROM saved_places WHERE user_id = $1', [userId]);
+    await c.query('DELETE FROM recent_places WHERE user_id = $1', [userId]);
 
     if (u.role === 'customer') {
       await c.query(

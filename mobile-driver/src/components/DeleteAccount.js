@@ -44,7 +44,7 @@ export function DeleteAccount({ onClose }) {
   return (
     <Modal animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }}>
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
           <ScrollView contentContainerStyle={s.wrap} keyboardShouldPersistTaps="handled">
             <Text style={s.title}>{t('deleteTitle')}</Text>
             <Text style={s.body}>{isDriver ? t('deleteWhatDriver') : t('deleteWhatCustomer')}</Text>

@@ -16,7 +16,8 @@ TaskManager.defineTask(TASK, async ({ data, error }) => {
     const token = await SecureStore.getItemAsync('token');
     if (!token) return;
     const { latitude, longitude, heading } = last.coords;
-    await fetch(`${API_URL}/api/driver/location`, {
+    const base = (await SecureStore.getItemAsync('serverUrl')) || API_URL;
+    await fetch(`${base}/api/driver/location`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ lat: latitude, lng: longitude, ...(heading >= 0 ? { heading } : {}) }),

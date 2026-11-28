@@ -576,6 +576,22 @@ test('a customer can share a live trip link that shows no private details and ca
   assert.equal((await api('GET', `/api/track/${second.token}`)).status, 404, 'link expires after the linger window');
 });
 
+test('a customer sees the places they chose recently, newest first, privately', async () => {
+  const cat = await loginWithOtp('9000000111', 'Cat');
+  const dan = await loginWithOtp('9000000112', 'Dan');
+  assert.deepEqual(await ok('GET', '/api/me/recent', null, cat.token), []);
+  for (let i = 1; i <= 12; i++) await ok('POST', '/api/me/recent', { address: `Stop ${i}`, lat: 12 + i / 100, lng: 78 }, cat.token);
+  await ok('POST', '/api/me/recent', { address: 'Stop 3', lat: 12.5, lng: 78 }, cat.token); // chosen again: moves to the top, no duplicate
+  const list = await ok('GET', '/api/me/recent', null, cat.token);
+  assert.equal(list.length, 8, 'the list shows the latest eight');
+  assert.equal(list[0].address, 'Stop 3');
+  assert.equal(list.filter((p) => p.address === 'Stop 3').length, 1);
+  assert.equal((await db.query('SELECT COUNT(*)::int n FROM recent_places WHERE user_id = $1', [cat.user.id])).rows[0].n, 10, 'only ten are kept');
+  assert.deepEqual(await ok('GET', '/api/me/recent', null, dan.token), []);
+  assert.equal((await api('GET', '/api/me/recent')).status, 401);
+  assert.equal((await api('POST', '/api/me/recent', { address: '', lat: 12, lng: 78 }, cat.token)).status, 400);
+});
+
 test('a customer keeps saved places such as Home and Work, privately', async () => {
   const anu = await loginWithOtp('9000000101', 'Anu');
   const ben = await loginWithOtp('9000000102', 'Ben');
@@ -1059,6 +1075,7 @@ test('a customer or a driver can delete their own account; the trips stay, witho
   // --- a customer with a saved place, a push token and a ride
   const cust = await loginWithOtp('9000000841', 'Leaving Customer');
   await ok('PUT', '/api/me/places/Home', { address: 'My house', lat: 12.13, lng: 78.16 }, cust.token);
+  await ok('POST', '/api/me/recent', { address: 'Recent spot', lat: 12.2, lng: 78.2 }, cust.token);
   await ok('POST', '/api/me/push-token', { token: 'x'.repeat(40) }, cust.token);
   const ride = await ok('POST', '/api/rides', { pickup: PICKUP, drop: DROP, vehicleType: 'sedan' }, cust.token);
 
@@ -1072,6 +1089,7 @@ test('a customer or a driver can delete their own account; the trips stay, witho
   assert.equal((await remove('9000000841', code === '000000' ? '111111' : '000000')).status, 400, 'a wrong code is refused');
   assert.equal((await remove('9000000841', code)).status, 200);
 
+  assert.equal((await db.query('SELECT 1 FROM recent_places WHERE user_id = $1', [cust.user.id])).rowCount, 0, 'recent places are removed');
   // Signed out everywhere; personal details gone; the trip stays without them.
   assert.equal((await api('GET', '/api/me', null, cust.token)).status, 401);
   const trip = (await db.query('SELECT customer_name, customer_phone, notes, share_token, status, fare_estimate FROM rides WHERE id = $1', [ride.id])).rows[0];

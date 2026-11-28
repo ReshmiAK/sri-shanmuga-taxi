@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { AppState } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { io } from 'socket.io-client';
-import { API_URL } from './config';
+import { API_URL, loadServerUrl } from './config';
 import { api, setToken, setUnauthorizedHandler } from './api';
 import { STRINGS } from './i18n';
 import { registerPush, unregisterPush, watchPush } from './push';
@@ -67,6 +67,7 @@ export function SessionProvider({ children }) {
     setUnauthorizedHandler(() => logout());
     (async () => {
       try {
+        await loadServerUrl();
         const savedLang = await SecureStore.getItemAsync('lang');
         if (savedLang === 'ta' || savedLang === 'en') setLangState(savedLang);
         const token = await SecureStore.getItemAsync('token');

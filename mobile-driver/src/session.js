@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { Alert, AppState, Vibration } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { io } from 'socket.io-client';
-import { API_URL } from './config';
+import { API_URL, loadServerUrl } from './config';
 import { api, setToken, setUnauthorizedHandler } from './api';
 import { STRINGS } from './i18n';
 import { registerPush, unregisterPush, watchPush } from './push';
@@ -41,7 +41,7 @@ export function SessionProvider({ children }) {
   const fetchOffer = useCallback(async () => {
     try {
       const o = await api.get('/driver/offer');
-      if (o) setOffer({ ...o, receivedAt: Date.now() });
+      if (o) setOffer((prev) => (prev?.ride.id === o.ride.id ? prev : { ...o, receivedAt: Date.now() }));
     } catch {}
   }, []);
 
@@ -68,6 +68,7 @@ export function SessionProvider({ children }) {
     setUnauthorizedHandler(() => logout());
     (async () => {
       try {
+        await loadServerUrl();
         const savedLang = await SecureStore.getItemAsync('lang');
         if (savedLang === 'ta' || savedLang === 'en') setLangState(savedLang);
         const token = await SecureStore.getItemAsync('token');
@@ -135,11 +136,13 @@ export function SessionProvider({ children }) {
       fetchOffer();
     };
     const sub = AppState.addEventListener('change', (s) => s === 'active' && refresh());
+    const poll = setInterval(() => AppState.currentState === 'active' && fetchOffer(), 5000);
     registerPush();
     const stopWatching = watchPush(refresh);
     return () => {
       cancelled = true;
       sub.remove();
+      clearInterval(poll);
       stopWatching();
       socket?.disconnect();
     };

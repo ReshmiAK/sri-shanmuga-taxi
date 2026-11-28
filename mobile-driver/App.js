@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { SessionProvider, useSession } from './src/session';
@@ -62,9 +62,11 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />
-      <SessionProvider>
-        <Root />
-      </SessionProvider>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+        <SessionProvider>
+          <Root />
+        </SessionProvider>
+      </KeyboardAvoidingView>
     </SafeAreaProvider>
   );
 }

@@ -49,5 +49,5 @@ module.exports = {
     // Test builds only (eas.json 'preview'): allow plain http so a phone can reach the backend on your Wi-Fi.
     ...(process.env.ALLOW_CLEARTEXT === 'true' ? [['expo-build-properties', { android: { usesCleartextTraffic: true } }]] : []),
   ],
-  // extra.eas.projectId is added by `eas init` the first time you build this app.
+  extra: { eas: { projectId: '51d95842-d4b2-4066-90c3-c6b9ab4cbdca' } },
 };

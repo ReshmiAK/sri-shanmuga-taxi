@@ -186,7 +186,7 @@ router.get('/offer', async (req, res) => {
     (await db.query('SELECT lat, lng FROM drivers WHERE user_id = $1', [req.user.id])).rows[0] || {},
     { lat: ride.pickup_lat, lng: ride.pickup_lng }
   );
-  res.json({ ride: out(ride), pickupDistanceKm: Number.isFinite(km) ? round1(km) : null, expiresInSec: o.expiresInSec });
+  res.json({ ride: out(await rides.rideForDriver(ride, req.user.id)), pickupDistanceKm: Number.isFinite(km) ? round1(km) : null, expiresInSec: o.expiresInSec });
 });
 
 router.post('/rides/:id/accept', async (req, res) => res.json(out(await rides.acceptOffer(idParam(req), req.user.id))));

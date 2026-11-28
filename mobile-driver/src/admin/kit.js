@@ -1,6 +1,6 @@
 // Small building blocks shared by the office (admin) screens.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
@@ -62,7 +62,7 @@ export function Sheet({ title, onClose, children, footer }) {
   const insets = useSafeAreaInsets();
   return (
     <Modal animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <View style={{ flex: 1, backgroundColor: C.bg, paddingTop: insets.top }}>
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: C.bg, paddingTop: insets.top }}>
         <View style={s.sheetHead}>
           <Text style={s.sheetTitle} numberOfLines={1}>{title}</Text>
           <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button">
@@ -73,7 +73,7 @@ export function Sheet({ title, onClose, children, footer }) {
           {children}
         </ScrollView>
         {footer ? <View style={[s.footer, { paddingBottom: Math.max(insets.bottom, 12) }]}>{footer}</View> : null}
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

@@ -36,7 +36,13 @@ export function Account({ embedded }) {
         <Seg value={lang} onChange={setLang} options={[{ value: 'en', label: 'English' }, { value: 'ta', label: 'தமிழ்' }]} />
       </View>
       <Button kind="danger" title={t('logout')} onPress={logout} />
-      {canDelete ? <Button kind="ghost" title={t('deleteAccount')} onPress={() => setDeleting(true)} /> : null}
+      {canDelete ? (
+        <View style={s.dangerBox}>
+          <Text style={s.dangerTitle}>{t('deleteAccount')}</Text>
+          <Muted>{t('deleteHint')}</Muted>
+          <Button kind="solidDanger" title={t('deleteAccount')} onPress={() => setDeleting(true)} />
+        </View>
+      ) : null}
       {deleting ? <DeleteAccount onClose={() => setDeleting(false)} /> : null}
     </>
   );
@@ -49,6 +55,8 @@ export function Account({ embedded }) {
 }
 
 const s = StyleSheet.create({
+  dangerBox: { borderWidth: 2, borderColor: C.alert, borderRadius: 16, padding: 16, gap: 10, marginTop: 24, backgroundColor: '#fff' },
+  dangerTitle: { fontSize: 18, fontWeight: '800', color: C.alert },
   title: { fontSize: 26, fontWeight: '800', color: C.ink },
   name: { fontSize: 18, fontWeight: '800', color: C.ink },
   profile: { flexDirection: 'row', alignItems: 'center', gap: 14 },

@@ -14,6 +14,7 @@ export function Button({ title, onPress, kind = 'primary', busy, disabled, style
         kind === 'plate' && s.btnPlate,
         kind === 'ghost' && s.btnGhost,
         kind === 'danger' && s.btnDanger,
+        kind === 'solidDanger' && s.btnSolidDanger,
         off && { opacity: 0.5 },
         pressed && { opacity: 0.8 },
         style,
@@ -22,7 +23,7 @@ export function Button({ title, onPress, kind = 'primary', busy, disabled, style
       {busy ? (
         <ActivityIndicator color={kind === 'primary' ? '#fff' : C.ink} />
       ) : (
-        <Text style={[s.btnText, kind === 'primary' && { color: '#fff' }, kind === 'danger' && { color: C.alert }]}>{title}</Text>
+        <Text style={[s.btnText, kind === 'primary' && { color: '#fff' }, kind === 'solidDanger' && { color: '#fff' }, kind === 'danger' && { color: C.alert }]}>{title}</Text>
       )}
     </Pressable>
   );
@@ -81,6 +82,7 @@ const s = StyleSheet.create({
   btnPlate: { backgroundColor: C.plate },
   btnGhost: { backgroundColor: 'transparent' },
   btnDanger: { backgroundColor: '#FBEDEC' },
+  btnSolidDanger: { backgroundColor: '#C93B32' },
   btnText: { fontSize: 17, fontWeight: '700', color: C.ink },
   label: { fontSize: 13, color: C.ink2, marginBottom: 4, fontWeight: '600' },
   input: { minHeight: 52, borderRadius: 12, paddingHorizontal: 14, fontSize: 17, color: C.ink, backgroundColor: C.fill },

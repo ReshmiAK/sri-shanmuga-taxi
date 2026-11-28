@@ -5,6 +5,7 @@ import { api } from '../api';
 import { useSession } from '../session';
 import { Button, Chip, Field, Muted, Plate } from '../components/ui';
 import { C } from '../theme';
+import { ServerAddress } from '../components/ServerAddress';
 
 export function LoginScreen() {
   const { t, lang, setLang, login } = useSession();
@@ -105,6 +106,7 @@ export function LoginScreen() {
               <Button kind="ghost" title={registering ? t('backToLogin') : t('registerLink')} onPress={() => setRegistering(!registering)} style={{ marginTop: 4 }} />
             ) : null}
             <Button kind="ghost" title={staff ? t('driverLogin') : t('staffLogin')} onPress={() => { setStaff(!staff); setStep('phone'); setOtp(''); setPassword(''); }} style={{ marginTop: 8 }} />
+            <ServerAddress />
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

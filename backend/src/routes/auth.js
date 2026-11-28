@@ -163,6 +163,27 @@ router.put('/me/places/:label', requireAuth('customer'), async (req, res) => {
   res.json(rows[0]);
 });
 
+router.get('/me/recent', requireAuth('customer'), async (req, res) => {
+  const { rows } = await db.query('SELECT address, lat, lng FROM recent_places WHERE user_id = $1 ORDER BY used_at DESC LIMIT 8', [req.user.id]);
+  res.json(rows);
+});
+
+// Remembers a place the customer picked, newest first; only the latest 10 are kept.
+router.post('/me/recent', requireAuth('customer'), async (req, res) => {
+  const b = placeBody.parse(req.body);
+  await db.query(
+    `INSERT INTO recent_places (user_id, address, lat, lng) VALUES ($1,$2,$3,$4)
+     ON CONFLICT (user_id, address) DO UPDATE SET lat = $3, lng = $4, used_at = now()`,
+    [req.user.id, b.address, b.lat, b.lng]
+  );
+  await db.query(
+    `DELETE FROM recent_places WHERE user_id = $1 AND address NOT IN
+       (SELECT address FROM recent_places WHERE user_id = $1 ORDER BY used_at DESC LIMIT 10)`,
+    [req.user.id]
+  );
+  res.json({ ok: true });
+});
+
 router.delete('/me/places/:label', requireAuth('customer'), async (req, res) => {
   const label = placeLabel.parse(decodeURIComponent(req.params.label));
   await db.query('DELETE FROM saved_places WHERE user_id = $1 AND label = $2', [req.user.id, label]);

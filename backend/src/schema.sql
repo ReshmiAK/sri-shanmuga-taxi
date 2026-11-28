@@ -225,3 +225,13 @@ CREATE TABLE IF NOT EXISTS saved_places (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (user_id, label)
 );
+
+-- Places a customer chose as a drop recently, so the search screen can offer them again.
+CREATE TABLE IF NOT EXISTS recent_places (
+  user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  address TEXT NOT NULL,
+  lat     DOUBLE PRECISION NOT NULL,
+  lng     DOUBLE PRECISION NOT NULL,
+  used_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, address)
+);

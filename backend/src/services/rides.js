@@ -191,6 +191,18 @@ function claimExclusively(fn) {
 
 // A ride booked with no chosen vehicle type is stored at the cheapest quote. Each driver is shown the fare for
 // their own vehicle, which is what the ride will be repriced to if they accept (see applyAssignedVehicle).
+// The ride as one driver should see it: a ride booked without a vehicle type shows the fare for that driver's vehicle.
+async function rideForDriver(ride, driverId) {
+  if (ride.vehicle_type !== 'any') return ride;
+  const r = (await db.query(
+    'SELECT fr.* FROM drivers d JOIN fare_rules fr ON fr.vehicle_type = d.vehicle_type WHERE d.user_id = $1', [driverId])).rows[0];
+  if (!r) return ride;
+  return { ...ride, fare_estimate: computeFare(r, {
+    distanceKm: Number(ride.distance_km), tripType: ride.trip_type, roundTrip: ride.round_trip,
+    days: ride.days, when: ride.scheduled_at || ride.created_at,
+  }).fare };
+}
+
 async function offerTo(candidates, ride, rideId, timeoutSec) {
   let types = new Map(), rules = new Map();
   if (ride.vehicle_type === 'any' && candidates.length) {
@@ -736,6 +748,6 @@ async function requestDriver(rideId, customerId, driverId) {
 
 module.exports = {
   ACTIVE, SELECT, getRide, present, broadcast, findOrCreateCustomer, createRide,
-  acceptOffer, currentOffer, rejectOffer, assignDriver, markArrived, startRide, completeRide,
+  acceptOffer, currentOffer, rideForDriver, rejectOffer, assignDriver, markArrived, startRide, completeRide,
   cancelRide, rateRide, startScheduler, stopScheduler, tick, suggestDrivers, requestDriver,
 };

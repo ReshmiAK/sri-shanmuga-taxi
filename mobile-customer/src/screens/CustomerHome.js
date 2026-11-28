@@ -42,6 +42,7 @@ export function CustomerHome() {
   const [searching, setSearching] = useState(false);
   const [drop, setDrop] = useState(null);
   const [places, setPlaces] = useState([]); // saved places: { label, address, lat, lng }
+  const [recent, setRecent] = useState([]); // places chosen lately: { address, lat, lng }
   const [editingPickup, setEditingPickup] = useState(false); // typing a pickup place instead of dragging the map
   const [pickupQuery, setPickupQuery] = useState('');
   const [pickupResults, setPickupResults] = useState(null);
@@ -75,6 +76,7 @@ export function CustomerHome() {
   // The customer's saved places (Home, Work, ...).
   useEffect(() => {
     api.get('/me/places').then(setPlaces).catch(() => {});
+    api.get('/me/recent').then(setRecent).catch(() => {});
   }, []);
 
   // Home and Work are stored under English names; show them in the customer's language.
@@ -208,6 +210,9 @@ export function CustomerHome() {
     Keyboard.dismiss();
     const d = { lat: place.lat, lng: place.lng, address: (place.address || place.name).slice(0, 300) };
     setDrop(d);
+    // Remember it for next time (best effort), and show it at the top of Recent straight away.
+    setRecent((cur) => [d, ...cur.filter((p) => p.address !== d.address)].slice(0, 8));
+    api.post('/me/recent', d).catch(() => {});
     setQuery('');
     setResults(null);
     const far = km(pickup, d) > 45;
@@ -421,10 +426,20 @@ export function CustomerHome() {
                       </View>
                     </Pressable>
                   ))}
+                {recent.length > 0 && <Muted style={{ marginVertical: 6, fontWeight: '600' }}>{t('recent')}</Muted>}
+                {recent.map((p) => (
+                  <Pressable key={p.address} onPress={() => chooseDrop(p)} style={s.place}>
+                    <View style={s.placeIcon}><Text style={s.placeGlyph}>🕘</Text></View>
+                    <View style={{ flex: 1 }}>
+                      <Text numberOfLines={1} style={s.placeName}>{p.address.split(',')[0]}</Text>
+                      <Text numberOfLines={1} style={s.placeAddr}>{p.address}</Text>
+                    </View>
+                  </Pressable>
+                ))}
                 <Muted style={{ marginVertical: 6, fontWeight: '600' }}>{t('popular')}</Muted>
                 {POPULAR.map((p) => (
                   <Pressable key={p.name} onPress={() => chooseDrop(p)} style={s.place}>
-                    <View style={s.placeIcon}><Text style={s.placeGlyph}>🕘</Text></View>
+                    <View style={s.placeIcon}><Text style={s.placeGlyph}>📍</Text></View>
                     <View style={{ flex: 1 }}>
                       <Text style={s.placeName}>{p.name}</Text>
                       <Text style={s.placeAddr}>{km(pickup, { lat: p.lat, lng: p.lng }).toFixed(0)} km</Text>
