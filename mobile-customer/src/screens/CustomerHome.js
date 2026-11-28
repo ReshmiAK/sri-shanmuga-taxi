@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LiveMap } from '../components/LiveMap';
+import { PlacePicker } from '../components/PlacePicker';
 import * as Location from 'expo-location';
 import { api } from '../api';
 import { useSession } from '../session';
@@ -46,6 +47,7 @@ export function CustomerHome() {
   const [editingPickup, setEditingPickup] = useState(false); // typing a pickup place instead of dragging the map
   const [pickupQuery, setPickupQuery] = useState('');
   const [pickupResults, setPickupResults] = useState(null);
+  const [picker, setPicker] = useState(null); // 'pickup' | 'drop' while the route's start or end is being changed
   const pickedRef = useRef(null); // a pickup chosen from search keeps its name while the map settles on it
 
   const [tripType, setTripType] = useState('local');
@@ -121,7 +123,7 @@ export function CustomerHome() {
       try {
         const p = pickupRef.current;
         const r = await api.get(`/drivers/nearby?lat=${p.lat}&lng=${p.lng}`);
-        if (live) setNearby(r);
+        if (live) setNearby((prev) => (JSON.stringify(prev) === JSON.stringify(r) ? prev : r)); // no redraw when nothing moved
       } catch {}
     };
     load();
@@ -184,6 +186,19 @@ export function CustomerHome() {
     setPickup({ lat: p.lat, lng: p.lng, address });
     mapRef.current?.flyTo(p.lat, p.lng, 16);
     closePickupSearch();
+  }
+
+  // Changing the pickup or the drop after the route was chosen keeps everything else (trip type, time, payment).
+  function pickNewPickup(p) {
+    const address = p.address.toLowerCase().includes(p.name.toLowerCase()) ? p.address : `${p.name}, ${p.address}`;
+    setPickup({ lat: p.lat, lng: p.lng, address });
+    setPicker(null);
+    setEst(null);
+    setTimeout(() => mapRef.current?.fit([{ lat: p.lat, lng: p.lng }, { lat: drop.lat, lng: drop.lng }], { top: 120, bottom: 460 }), 300);
+  }
+  function pickNewDrop(p) {
+    setPicker(null);
+    chooseDrop({ lat: p.lat, lng: p.lng, address: p.address, name: p.name });
   }
 
   // Search as the customer types.
@@ -272,7 +287,7 @@ export function CustomerHome() {
       live = false;
       clearTimeout(id);
     };
-  }, [stage, drop, tripType, roundTrip, days, when]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [stage, drop, pickup.lat, pickup.lng, tripType, roundTrip, days, when]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const path = useRoutePath(stage === 'options' ? pickup : null, stage === 'options' ? drop : null);
 
@@ -462,9 +477,15 @@ export function CustomerHome() {
                   <View style={s.tlSq} />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text numberOfLines={1} style={s.rAddr}>{pickup.address || t('pickup')}</Text>
+                  <Pressable onPress={() => setPicker('pickup')} style={s.rRow} accessibilityLabel={t('pickup')}>
+                    <Text numberOfLines={1} style={[s.rAddr, { flex: 1 }]}>{pickup.address || t('pickup')}</Text>
+                    <Text style={s.rChange}>{t('changePickup')}</Text>
+                  </Pressable>
                   <View style={s.rDiv} />
-                  <Text numberOfLines={1} style={s.rAddr}>{drop?.address}</Text>
+                  <Pressable onPress={() => setPicker('drop')} style={s.rRow} accessibilityLabel={t('drop')}>
+                    <Text numberOfLines={1} style={[s.rAddr, { flex: 1 }]}>{drop?.address}</Text>
+                    <Text style={s.rChange}>{t('changePickup')}</Text>
+                  </Pressable>
                 </View>
               </View>
 
@@ -493,14 +514,21 @@ export function CustomerHome() {
               {!est && !estError && <ActivityIndicator style={{ marginVertical: 18 }} color={C.ink} />}
               {est && (
                 <>
+                  <View style={s.distBox}>
+                    <View>
+                      <Text style={s.distLabel}>{t('tripDistance')}</Text>
+                      <Text style={s.distNum}>{est.distanceKm} km</Text>
+                    </View>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <Text style={s.distDur}>{fmtDur(est.durationMin)}</Text>
+                      {est.routeSource === 'estimate' ? <Text style={s.distLabel}>(approx.)</Text> : null}
+                    </View>
+                  </View>
                   <View style={s.rideOpt}>
                     <Text style={s.car}>🚕</Text>
                     <View style={{ flex: 1 }}>
                       <Text style={s.optTitle}>{t('cabLabel')}</Text>
-                      <Text style={s.optSub}>
-                        {[etaText, `${est.distanceKm} km`, `${est.durationMin} min`].filter(Boolean).join(' · ')}
-                        {est.routeSource === 'estimate' ? ' (approx.)' : ''}
-                      </Text>
+                      {etaText ? <Text style={s.optSub}>{etaText}</Text> : null}
                     </View>
                     <Text style={s.optFare}>{inr(estimatedFare)}</Text>
                   </View>
@@ -523,9 +551,13 @@ export function CustomerHome() {
           </>
         )}
       </View>
+      {picker === 'pickup' && <PlacePicker title={t('pickup')} onPick={pickNewPickup} onClose={() => setPicker(null)} />}
+      {picker === 'drop' && <PlacePicker title={t('drop')} suggestions={recent} onPick={pickNewDrop} onClose={() => setPicker(null)} />}
     </View>
   );
 }
+
+const fmtDur = (min) => (min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min} min`);
 
 const SHADOW = { shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 6 };
 
@@ -565,6 +597,12 @@ const s = StyleSheet.create({
   tlSq: { width: 10, height: 10, backgroundColor: C.ink },
   rAddr: { fontSize: 15, fontWeight: '600', color: C.ink },
   rDiv: { height: 1, backgroundColor: '#DCDCDC', marginVertical: 10 },
+  rRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 30 },
+  rChange: { fontSize: 13, fontWeight: '800', color: C.focus },
+  distBox: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: C.plate, borderRadius: 14, paddingHorizontal: 16, paddingVertical: 12, marginTop: 14, borderWidth: 2, borderColor: C.plateInk },
+  distLabel: { fontSize: 12, fontWeight: '700', color: C.plateInk },
+  distNum: { fontSize: 34, fontWeight: '900', color: C.plateInk, lineHeight: 40 },
+  distDur: { fontSize: 18, fontWeight: '800', color: C.plateInk },
   outRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 },
   stepper: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
   stepBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: C.fill, alignItems: 'center', justifyContent: 'center' },

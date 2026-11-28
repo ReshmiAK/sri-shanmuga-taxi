@@ -1,13 +1,14 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
+import { LEAFLET_CSS, LEAFLET_JS } from './leafletAssets';
 
 // OpenStreetMap through Leaflet inside a WebView. Needs no Google key and works the same in Expo Go,
 // emulators and release builds. Markers are plain data: { id, lat, lng, kind, label }.
 // kind: pickup | drop | driver | car | me
 
-const HTML = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+const PAGE = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+@@LEAFLET_CSS@@
 <style>
 html,body,#m{margin:0;height:100%;background:#eef0f3}
 .leaflet-control-attribution{font-size:9px}
@@ -18,7 +19,7 @@ html,body,#m{margin:0;height:100%;background:#eef0f3}
 .driver{font-size:32px;line-height:32px;text-align:center;filter:drop-shadow(0 1px 3px rgba(0,0,0,.6))}
 .tip{background:#1c2431;color:#fff;border:0;font-weight:700}
 </style></head><body><div id="m"></div>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+@@LEAFLET_JS@@
 <script>
 var post=function(o){window.ReactNativeWebView.postMessage(JSON.stringify(o))};
 var map=L.map('m',{zoomControl:false,attributionControl:true}).setView([12.1277,78.1579],15);
@@ -82,6 +83,8 @@ window.fit=function(pts,pad){
 map.on('moveend',function(){var c=vc();post({t:'move',lat:c.lat,lng:c.lng})});
 post({t:'ready'});var c0=vc();post({t:'move',lat:c0.lat,lng:c0.lng});
 </script></body></html>`;
+// Leaflet is part of the page itself, so the map does not wait for a download before it can start.
+const HTML = PAGE.replace('@@LEAFLET_CSS@@', () => `<style>${LEAFLET_CSS}</style>`).replace('@@LEAFLET_JS@@', () => `<script>${LEAFLET_JS}</script>`);
 
 export const LiveMap = forwardRef(function LiveMap({ markers = [], route, onMove, style, bottomPad = 0 }, ref) {
   const web = useRef(null);
