@@ -7,6 +7,9 @@ process.env.ROUTING_PROVIDER = 'haversine';
 process.env.ADMIN_PHONE = '9000000001';
 process.env.ADMIN_PASSWORD = 'admin-pass-1';
 process.env.COMMISSION_PERCENT = '10';
+process.env.PRIORITY_OFFER_TIMEOUT_SEC = '8'; // pinned, so a longer window in a developer's own .env cannot change what the tests expect
+process.env.OFFER_TIMEOUT_SEC = '20';
+process.env.DISPATCH_RADIUS_KM = '8';
 
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
