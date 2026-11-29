@@ -168,7 +168,7 @@ export function RideScreen() {
             </View>
           )}
           {ride.status === 'requested' && showDrivers && <DriverSuggestions ride={ride} />}
-          {ride.status === 'requested' && slow && <Button kind="plate" title={t('callOffice')} onPress={() => call(OFFICE_PHONE)} style={{ marginTop: 12 }} />}
+          {ride.status === 'requested' && slow && OFFICE_PHONE ? <Button kind="plate" title={t('callOffice')} onPress={() => call(OFFICE_PHONE)} style={{ marginTop: 12 }} /> : null}
 
           {hasDriver && (
             <View style={s.driverCard}>

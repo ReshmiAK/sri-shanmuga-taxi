@@ -143,6 +143,8 @@ Step by step, with the nginx, pm2, backup and update files: **[deploy/DEPLOY.md]
 | Maps | See below. |
 | Android build | In each app folder: `npm i -g eas-cli && eas build -p android --profile preview` gives an APK you can share directly. Use `--profile production` for the Play Store bundle. Change `android.package` in that app's `app.config.js` first. It cannot be changed after publishing. |
 
+The office number behind the apps' "call the office" button is not stored in the code. Set it as a build variable in each app folder: `eas env:create production --name EXPO_PUBLIC_OFFICE_PHONE --value <number> --visibility plaintext` (and again for `preview`). For local runs put `EXPO_PUBLIC_OFFICE_PHONE` in the app's `.env`. With no number set, the button is hidden.
+
 ### Testing on a real phone before the server is live
 
 A **preview** build (`eas build -p android --profile preview`) installs like any app. Its login screen has a **Test server** box where the tester types the backend's address, for example `http://192.168.1.10:4000` with the phone and the PC on the same Wi-Fi, so a changed address needs no new build. The box exists only in preview builds. A **production** build refuses to build unless `EXPO_PUBLIC_API_URL` is a real `https://` address.

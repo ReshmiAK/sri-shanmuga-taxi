@@ -17,7 +17,7 @@ export async function saveServerUrl(url) {
   API_URL = url;
   await SecureStore.setItemAsync('serverUrl', url);
 }
-export const OFFICE_PHONE = process.env.EXPO_PUBLIC_OFFICE_PHONE || 'REPLACE-WITH-OFFICE-PHONE';
+export const OFFICE_PHONE = process.env.EXPO_PUBLIC_OFFICE_PHONE || '';
 
 // The office map opens here (Dharmapuri town centre).
 export const SERVICE_CENTER = { latitude: 12.1277, longitude: 78.1579 };

@@ -10,8 +10,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "http://10.187.142.107:4000",
-        "EXPO_PUBLIC_OFFICE_PHONE": "REPLACE-WITH-OFFICE-PHONE",
+        "EXPO_PUBLIC_API_URL": "http://192.168.1.10:4000",
         "ALLOW_CLEARTEXT": "true",
         "EXPO_PUBLIC_ALLOW_SERVER_CHANGE": "true"
       }
@@ -22,8 +21,7 @@
         "buildType": "app-bundle"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://REPLACE-WITH-YOUR-DOMAIN",
-        "EXPO_PUBLIC_OFFICE_PHONE": "REPLACE-WITH-OFFICE-PHONE"
+        "EXPO_PUBLIC_API_URL": "https://REPLACE-WITH-YOUR-DOMAIN"
       }
     }
   }
