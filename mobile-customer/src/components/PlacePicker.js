@@ -43,7 +43,7 @@ export function PlacePicker({ title, suggestions = [], onPick, onClose }) {
     : suggestions.map((p) => ({ name: p.address.split(',')[0], address: p.address, lat: p.lat, lng: p.lng }));
 
   return (
-    <Modal animationType="slide" onRequestClose={onClose}>
+    <Modal animationType="slide" statusBarTranslucent onRequestClose={onClose}>
       <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }}>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
           <View style={s.head}>
