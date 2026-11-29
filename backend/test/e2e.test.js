@@ -14,6 +14,7 @@ process.env.DISPATCH_RADIUS_KM = '8';
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
 const path = require('node:path');
 const { io } = require('socket.io-client');
 const { isNightIST } = require('../src/utils');
@@ -1141,4 +1142,24 @@ test('error messages come back in Tamil only when the app asks for Tamil', async
   assert.equal((await ask('en-IN')).body.error, 'Wrong OTP');
   assert.equal((await ask('ta')).body.error, 'தவறான OTP');
   assert.equal((await ask('ta-IN,ta;q=0.9')).body.error, 'தவறான OTP');
+});
+
+test('the privacy page shows the contact details from the server settings, escaped, and none from the code', async () => {
+  const cfg = require('../src/config');
+  const get = async () => (await fetch(`${base}/privacy/`)).text();
+  const saved = { ...cfg.contact };
+  try {
+    Object.assign(cfg.contact, { email: 'help@example.test', phone: '9000000000', address: 'Test Street <b>1</b>' });
+    const page = await get();
+    assert.match(page, /help@example\.test/);
+    assert.match(page, /9000000000/);
+    assert.match(page, /Test Street &lt;b&gt;1&lt;\/b&gt;/, 'values are escaped');
+    assert.doesNotMatch(page, /\{\{CONTACT_/, 'no placeholder is left showing');
+    Object.assign(cfg.contact, { email: '', phone: '', address: '' });
+    assert.doesNotMatch(await get(), /\{\{CONTACT_/, 'unset values still give a readable page');
+  } finally {
+    Object.assign(cfg.contact, saved);
+  }
+  const raw = fs.readFileSync(path.join(__dirname, '../public/privacy/index.html'), 'utf8');
+  assert.doesNotMatch(raw, /@gmail\.com|\b\d{10}\b/, 'the page itself holds no personal details');
 });

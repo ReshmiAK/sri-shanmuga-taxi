@@ -41,6 +41,9 @@ const cfg = {
   waitingMaxMin: num(env.WAITING_MAX_MIN, 120),
   driverCancelLimitPerDay: num(env.DRIVER_CANCEL_LIMIT_PER_DAY, 3), // cancelling an assigned ride this many times in a day suspends the driver
 
+  // Who people can contact about their data. Shown on the public privacy page (/privacy/), which the Play Store requires.
+  contact: { email: env.CONTACT_EMAIL || '', phone: env.CONTACT_PHONE || '', address: env.CONTACT_ADDRESS || '' },
+
   // First admin, created by `npm run migrate`
   adminPhone: env.ADMIN_PHONE,
   adminPassword: env.ADMIN_PASSWORD,
@@ -49,6 +52,7 @@ const cfg = {
 if (cfg.isProd) {
   if (cfg.jwtSecret === 'dev-only-change-me') throw new Error('Set JWT_SECRET in production');
   if (cfg.otpDevMode) throw new Error('OTP_DEV_MODE must be false in production');
+  if (!cfg.contact.email || !cfg.contact.phone) console.warn('CONTACT_EMAIL and CONTACT_PHONE are not set: the privacy page will ask people to contact an unnamed office.');
 }
 
 module.exports = cfg;

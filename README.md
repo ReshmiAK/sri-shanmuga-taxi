@@ -1,5 +1,7 @@
 # Sri Shanmuga Call Taxi & Cars: booking and dispatch system
 
+A taxi booking and dispatch system for a call-taxi business in Dharmapuri, Tamil Nadu. Customers book and track rides live in an Android app, the server offers each ride to the nearest driver, drivers run trips in their own app, and the office takes phone bookings on a web panel. The manager approves new drivers and watches rides in progress.
+
 Four parts that work together:
 
 | Part | Folder | What it is |
@@ -28,9 +30,19 @@ There are two office logins, and the server enforces what each may do (it is not
 
 The first admin is created by `npm run migrate` from `ADMIN_PHONE` and `ADMIN_PASSWORD`. The admin then adds dispatchers in the web panel (mobile number, name and a password of at least 8 characters) and can switch one off at any time, which signs them out at once.
 
-Each app only lets its own accounts in. A driver's number is refused by the customer app, and a customer's number is refused by the driver app, which also never creates accounts. Office staff sign in to the driver app with **Office staff login** (phone and password, the same as the web panel). The office screens are in English.
+Each app only lets its own accounts in. A driver's number is refused by the customer app, and a customer's number is refused by the driver app, which also never creates accounts. The manager signs in to the driver app with **Manager login** (phone and password, the same as the web panel); a dispatcher is refused there and uses the web panel. The manager screens are in English.
 
-Phone bookings keep working exactly as today: the dispatcher enters them in the web panel or in the driver app's Rides tab, and the driver gets the ride in the app.
+Phone bookings are entered by a dispatcher in the web panel, and the driver receives the ride in the app.
+
+### Tech stack
+
+| Area | Used |
+|---|---|
+| Backend | Node.js 20+, Express 5, PostgreSQL, Socket.IO (live tracking), zod (validation), JWT, bcrypt, helmet and rate limits |
+| Mobile apps | Expo SDK 57, React Native, English and Tamil, Leaflet on OpenStreetMap inside a web view, socket.io-client |
+| Notifications and SMS | Firebase Cloud Messaging (ride offers reach a locked phone), MSG91 (OTP sign-in) |
+| Quality | 20 end-to-end tests with Node's built-in test runner, against a real PostgreSQL and real sockets (`npm test`) |
+| Deployment | nginx, pm2, Let's Encrypt, a daily `pg_dump`, EAS Build for the Android bundles. See [deploy/DEPLOY.md](deploy/DEPLOY.md) |
 
 ## How a ride works
 
@@ -78,7 +90,7 @@ cp .env.example .env   # set EXPO_PUBLIC_API_URL: http://10.0.2.2:4000 for the A
 npx expo start         # scan the QR code with Expo Go on an Android phone on the same Wi-Fi, or press "a" for the emulator
 ```
 
-With `OTP_DEV_MODE=true` the apps show the OTP on screen instead of sending an SMS. Any new number works in the customer app. The driver app only accepts a driver that the office has added, or an office login (`ADMIN_PHONE` / `ADMIN_PASSWORD` under **Office staff login**).
+With `OTP_DEV_MODE=true` the apps show the OTP on screen instead of sending an SMS. Any new number works in the customer app. The driver app only accepts a driver that the office has added, or the manager login (`ADMIN_PHONE` / `ADMIN_PASSWORD` under **Manager login**).
 
 ## Adding vehicles and drivers
 
@@ -100,7 +112,7 @@ A driver gets in one of two ways, and **only the admin can add vehicles and appr
 9. **Suspend** removes a driver from dispatch immediately, unless they are on a ride.
 
 Every add, document upload, vehicle change, approval and suspension is recorded with the admin who did it.
-Documents are stored in the database, so your daily `pg_dump` backs them up. Only the dispatcher login can view them.
+Documents are stored in the database, so your daily `pg_dump` backs them up. Only the manager (admin) login can view them.
 
 When upgrading from a version without vehicles, `npm run migrate` turns each existing driver's vehicle details into a vehicle allocated to that driver and moves their RC and insurance files over. Nothing needs re-entering.
 
@@ -120,6 +132,8 @@ Step by step, with the nginx, pm2, backup and update files: **[deploy/DEPLOY.md]
 
 **Account deletion** (required by Google Play): customers and drivers can delete their account from the Account tab in either app, or on the public page `/delete-account` (link this URL in the Play Console). A one-time code sent to the phone proves ownership. Name, phone, saved places and driver documents are removed; past trips are kept without name or number.
 
+**Privacy policy** (also required): served at `/privacy/`. Its contact details come from `CONTACT_EMAIL`, `CONTACT_PHONE` and `CONTACT_ADDRESS` in the server's `.env`, so no personal details live in the code. Store text and the Data safety answers are drafted in [deploy/PLAY_STORE.md](deploy/PLAY_STORE.md).
+
 | What | Notes |
 |---|---|
 | Server | A small VPS in India (for example a Mumbai region) runs everything. Use `pm2` to keep the backend running and nginx with a free Let's Encrypt certificate in front of it. Release builds of the app need `https://`. |
@@ -127,7 +141,11 @@ Step by step, with the nginx, pm2, backup and update files: **[deploy/DEPLOY.md]
 | Environment | Set `NODE_ENV=production`, a long random `JWT_SECRET`, and `OTP_DEV_MODE=false`. The server refuses to start in production otherwise. |
 | SMS OTP | Create a MSG91 account. Indian SMS needs DLT registration of your sender ID and OTP template, which takes a few days. Put `MSG91_AUTH_KEY` and `MSG91_TEMPLATE_ID` in `.env`. |
 | Maps | See below. |
-| Android build | In each app folder: `npm i -g eas-cli && eas build -p android --profile preview` gives an APK you can share directly. Use `--profile production` for the Play Store bundle. Change `android.package` in that app's `app.config.js` first. It cannot be changed after publishing. The driver app has no EAS project yet: run `eas init` in `mobile-driver` once, which adds its `projectId`. |
+| Android build | In each app folder: `npm i -g eas-cli && eas build -p android --profile preview` gives an APK you can share directly. Use `--profile production` for the Play Store bundle. Change `android.package` in that app's `app.config.js` first. It cannot be changed after publishing. |
+
+### Testing on a real phone before the server is live
+
+A **preview** build (`eas build -p android --profile preview`) installs like any app. Its login screen has a **Test server** box where the tester types the backend's address, for example `http://192.168.1.10:4000` with the phone and the PC on the same Wi-Fi, so a changed address needs no new build. The box exists only in preview builds. A **production** build refuses to build unless `EXPO_PUBLIC_API_URL` is a real `https://` address.
 
 ### Push notifications (Firebase)
 
@@ -135,10 +153,10 @@ Push is what makes a ride offer ring on a driver's phone when the app is closed 
 
 1. **Decide the package names first.** Each app has its own `android.package` in its `app.config.js` (customer `in.shanmugataxi.app`, driver `in.shanmugataxi.driver`). Firebase, the Play Store and the build all use them, and they cannot change after you publish. They do not have to be domains you own.
 2. **Create the project.** In the Firebase console (console.firebase.google.com) choose Add project. Turn off Google Analytics, you do not need it.
-3. **Add both Android apps.** Project overview, Add app, Android, once for each package name, typed exactly. Skip the SHA-1 and the other steps. Download **google-services.json** (it lists both apps) and save the same file as `mobile-customer/google-services.json` and `mobile-driver/google-services.json`. An app whose package is not in the file is built without push instead of failing. **The current file only has the customer package, so the driver app has no push until you add its Android app and download the file again.** The driver app is the one that needs push most (ride offers while the phone is locked).
+3. **Add both Android apps.** Project overview, Add app, Android, once for each package name, typed exactly. Skip the SHA-1 and the other steps. Download **google-services.json** (it lists both apps) and save the same file as `mobile-customer/google-services.json` and `mobile-driver/google-services.json`. An app whose package is not in the file is built without push instead of failing. The driver app needs push most (ride offers while the phone is locked).
 4. **Get the server key.** Project settings, Service accounts, Generate new private key. Save the file somewhere safe on the server, for example `/etc/shanmuga/firebase.json`, and set `FIREBASE_SERVICE_ACCOUNT=/etc/shanmuga/firebase.json` in `backend/.env`.
 5. **Check both files.** In `backend` run `npm run check-push`. It confirms the key is valid, that both files belong to the same Firebase project, and that the package name matches the app.
-6. **Build the app**: `cd mobile-driver && eas build -p android --profile preview` (and the same in `mobile-customer`). For EAS, add google-services.json as a file secret and point `GOOGLE_SERVICES_JSON` at it. Push does not work in Expo Go.
+6. **Build the app**: `cd mobile-driver && eas build -p android --profile preview` (and the same in `mobile-customer`). For EAS, add google-services.json as a file secret (`eas env:create --name GOOGLE_SERVICES_JSON --type file --value ./google-services.json --visibility secret`), because git ignores the file and cloud builds cannot see it. Push does not work in Expo Go.
 7. **Send a test.** Install the APK, log in on the phone, then on the server get its token: `psql taxi -c "SELECT token FROM push_tokens ORDER BY updated_at DESC LIMIT 1"`. Run `npm run check-push -- <that token>`. The phone should show "Push notifications are working" with the app closed.
 8. Restart the backend. Its log says "Push notifications: on".
 
@@ -158,18 +176,17 @@ The apps draw their maps with OpenStreetMap tiles (Leaflet in a web view), so th
 
 OpenStreetMap's free tile server is for light use. If the apps get busy, switch to a paid tile provider.
 
-## What is NOT built yet
+## Status and known limitations
 
-Being straight about the gaps, in the order I would tackle them:
-
-1. **Tested end to end on an Android emulator, with a real Firebase project — not yet a real phone.** I built the Firebase project myself and ran full rides with the app closed and the phone locked: a ride offer pushing and ringing the driver, accept, "driver on the way", "arrived" with the trip code, trip complete, and cancellations, in both Tamil and English. Background location also checked out — a foreground service kept sending the driver's position every 10 seconds with the app backgrounded, showing the permanent "You are online" notification Android requires (the driver must choose **Allow all the time**; the app warns them if they don't). The full ride flow (book, accept, arrive, start with the code, complete with a toll charge, rate the driver), the driver document approval flow, and the dispatcher panel were all exercised against a real backend and a real PostgreSQL database this way. What only shows up on real hardware, and is still untested: whether phone makers' battery savers (Xiaomi, Oppo, Vivo, Realme are the known offenders) let the background service and push notifications survive real-world use, actual GPS accuracy, a real SIM's network switching, and how the layout looks on different screen sizes. Keep the dispatcher panel and a phone call as the safety net until you've run it on the drivers' actual phones.
-2. **Online payments (Razorpay / Cashfree).** Payment is cash or UPI paid directly to the driver, and the driver confirms it when completing the trip. Nothing is charged through the app. Adding an online payment is a separate piece of work that needs your Razorpay account.
-3. **Tamil text** was written by me and should be read by a native speaker.
-4. **Fare rates are a starting estimate, not your real ones.** They're seeded from published Dharmapuri/Tamil Nadu call-taxi tariffs (Sep 2026), and the Fares tab now actually prices trips from them: a local trip is `base fare + per km beyond the base km, floored at the minimum fare, plus a night surcharge from 10pm to 5am`; an outstation trip is `per km, floored at a minimum km per day, plus a flat driver allowance per day`. Check them against a couple of current local operators and adjust before you rely on them for real money.
-5. **Single server only.** Ride offers are tracked in memory. Run one backend process. After a restart, waiting rides are offered again automatically.
-6. **Play Store requirements** you will need for each app. Only the driver app asks for background ("all the time") location, so only it needs the Play Console background-location declaration (the reason is that drivers must receive ride offers with the app closed, and you may have to upload a short video of the feature). Both need a privacy policy URL, a location-permission explanation and store listing assets. Replace the placeholder icons in `mobile-customer/assets/` and `mobile-driver/assets/` with your logos (use a different icon for the driver app so the two are easy to tell apart).
-7. **Driver document checks** are done by a person. The app stores the files and blocks expired ones, but it does not read or verify the documents itself. Re-checking police verification once a year is up to you.
-8. **The split apps and the office screens are new and have only been checked by bundling the code and by the backend tests** (`npm test` covers the customer/driver sign-in rules). They have not yet been run on an emulator or phone, so expect small layout or flow fixes. The office screens in the driver app are English only, and documents can be uploaded as a camera photo, a gallery photo or a PDF/image file (up to 3 MB). A stored PDF opens in the phone's PDF app. Document uploads (the new driver's photo and licence, and the manager's vehicle documents) send the file with expo-file-system's native uploader, because the JavaScript `fetch` could not send raw files reliably in Expo; this was checked end to end on an emulator with the camera and the manager then opening both files. Test it once on a real phone build too.
+1. **Testing.** The backend has 20 automated end-to-end tests. The apps have been exercised on an Android emulator and on a real Android phone using preview builds against a backend on a PC. Still to verify on real devices with a store-style build: push notifications with the app closed, background location with the screen locked, and how phone battery savers treat the background service (Xiaomi, Oppo, Vivo and Realme are the known offenders). Keep the dispatcher panel and a phone call as the safety net until the system has run on the drivers' own phones.
+2. **Online payments (Razorpay / Cashfree) are not built.** Payment is cash or UPI paid directly to the driver, and the driver confirms it when completing the trip. Nothing is charged through the app.
+3. **Tamil text** should be reviewed by a native speaker before launch.
+4. **Fare rates are a starting estimate.** They are seeded from published Dharmapuri and Tamil Nadu call-taxi tariffs (September 2026), and the Fares tab prices trips from them: a local trip is `base fare + per km beyond the base km, floored at the minimum fare, plus a night surcharge from 10pm to 5am`; an outstation trip is `per km, floored at a minimum km per day, plus a flat driver allowance per day`. Check them against current local operators before relying on them for real money.
+5. **Single server only.** Ride offers are tracked in memory, so run one backend process. After a restart, waiting rides are offered again automatically.
+6. **Play Store.** Needs a Play Developer account, screenshots and graphics, a reviewer test login (reviewers cannot receive SMS) and, for the driver app only, the background-location declaration with a short video (drivers must receive ride offers with the app closed). The privacy policy and account-deletion pages exist and the store text is drafted in [deploy/PLAY_STORE.md](deploy/PLAY_STORE.md). The placeholder icons in `mobile-customer/assets/` and `mobile-driver/assets/` should be replaced with real logos.
+7. **Driver document checks are done by a person.** The app stores the files and blocks expired ones, but it does not read or verify the documents itself. Re-checking police verification once a year is up to the operator.
+8. **Document uploads** (the driver's photo and licence, the manager's vehicle documents) use expo-file-system's native uploader, because the JavaScript `fetch` could not send raw files reliably in Expo. Files can be a camera photo, a gallery photo or a PDF, up to 3 MB; a stored PDF opens in the phone's PDF app.
+9. **Dependencies.** `npm audit` reports a few moderate warnings that come from Firebase's own libraries. The only automatic fix risks breaking push notifications, so it is deferred.
 
 ## Handy facts
 

@@ -75,6 +75,8 @@ nano .env                           # fill in every line marked CHANGE (see the 
 chmod 600 .env
 ```
 
+Also set `CONTACT_EMAIL`, `CONTACT_PHONE` and `CONTACT_ADDRESS` in that file: the public privacy page (`/privacy/`, which Google Play requires) shows them, and they are not stored anywhere in the code.
+
 Make the secrets:
 
 ```bash

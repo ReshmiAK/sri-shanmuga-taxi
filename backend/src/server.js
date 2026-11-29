@@ -1,3 +1,4 @@
+const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const express = require('express');
@@ -10,6 +11,8 @@ const db = require('./db');
 const realtime = require('./realtime');
 const rides = require('./services/rides');
 const { HttpError } = require('./utils');
+
+const escapeHtml = (v) => String(v).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 
 function createApp() {
   const app = express();
@@ -34,7 +37,15 @@ function createApp() {
 
   app.use('/admin', express.static(path.join(__dirname, '../public/admin')));
   // The page to link from the Play Store ("delete account" URL): anyone can ask for their account to be deleted.
-  app.use('/privacy', express.static(path.join(__dirname, '../public/privacy')));
+  // The privacy policy names who to contact; those details come from the server's settings, not from the code.
+  app.get(['/privacy', '/privacy/'], (_req, res) => {
+    const c = cfg.contact;
+    const html = fs.readFileSync(path.join(__dirname, '../public/privacy/index.html'), 'utf8')
+      .replace('{{CONTACT_EMAIL}}', () => escapeHtml(c.email || 'the office'))
+      .replace('{{CONTACT_PHONE}}', () => escapeHtml(c.phone || 'by phone'))
+      .replace('{{CONTACT_ADDRESS}}', () => escapeHtml(c.address || 'Dharmapuri, Tamil Nadu'));
+    res.type('html').send(html);
+  });
   app.use('/delete-account', express.static(path.join(__dirname, '../public/delete-account')));
   // The shared-trip page. Every /t/<token> serves the same file; it reads the token from its own address.
   app.get('/t/:token', (_req, res) => {
