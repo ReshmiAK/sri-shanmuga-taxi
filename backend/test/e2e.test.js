@@ -1258,3 +1258,89 @@ test('sign-in codes are limited per phone number, not per internet address', asy
 function cfgFor() {
   return require('../src/config');
 }
+
+test('fake and prank bookings are stopped, the office can still book, and it can switch a customer off', async () => {
+  const cfg = require('../src/config');
+  const admin = await ok('POST', '/api/auth/admin-login', { phone: '9000000001', password: 'admin-pass-1' });
+  const disp = await dispatcherFor(admin);
+  const book = (c) => api('POST', '/api/rides', { pickup: PICKUP, drop: DROP }, c.token);
+  const bookAndCancel = async (c, canceller = c) => {
+    const r = await book(c);
+    assert.ok(r.status < 300, `booking should work: ${r.status} ${JSON.stringify(r.body)}`);
+    const path = canceller === c ? `/api/rides/${r.body.id}/cancel` : `/api/admin/rides/${r.body.id}/cancel`;
+    await ok('POST', path, {}, canceller.token);
+    return r.body;
+  };
+
+  // 1. Too many cancellations in a day: the next booking is refused, in Tamil too, and the office can still book for them.
+  const prank = await loginWithOtp('9000000911', 'Prank Caller');
+  for (let i = 0; i < cfg.customerCancelLimitPerDay; i++) await bookAndCancel(prank);
+  const refused = await book(prank);
+  assert.equal(refused.status, 429);
+  assert.match(refused.body.error, /cancelled several rides/);
+  const ta = await fetch(`${base}/api/rides`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept-Language': 'ta', Authorization: `Bearer ${prank.token}` }, body: JSON.stringify({ pickup: PICKUP, drop: DROP }) });
+  assert.match((await ta.json()).error, /[஀-௿]/);
+  const byOffice = await ok('POST', '/api/admin/rides', { customerPhone: '9000000911', customerName: 'Prank Caller', pickup: PICKUP, drop: DROP, autoDispatch: false }, disp.token);
+  assert.equal(byOffice.source, 'phone', 'phone bookings are never limited');
+  const other = await loginWithOtp('9000000912', 'Honest Customer');
+  assert.ok((await book(other)).status < 300, 'someone else is not affected');
+  await ok('POST', `/api/rides/${(await ok('GET', '/api/rides/active', null, other.token)).id}/cancel`, {}, other.token);
+
+  // 2. Cancelling after a driver was already sent counts double.
+  const drv = await addApprovedDriver(admin, { phone: '9000000921', name: 'Wasted Driver', vehicleType: 'sedan', vehicleNumber: 'TN29WT0001', vehicleModel: 'Dzire' });
+  const dLogin = await loginWithOtp('9000000921');
+  await ok('POST', '/api/driver/status', { online: true, lat: PICKUP.lat, lng: PICKUP.lng }, dLogin.token);
+  const waster = await loginWithOtp('9000000913', 'Late Canceller');
+  for (let i = 0; i < 2; i++) {
+    const r = await book(waster);
+    assert.ok(r.status < 300);
+    await ok('POST', `/api/admin/rides/${r.body.id}/assign`, { driverId: drv.id }, disp.token);
+    await ok('POST', `/api/rides/${r.body.id}/cancel`, {}, waster.token); // after the driver was sent
+  }
+  assert.equal((await book(waster)).status, 429, 'two late cancellations are as many as four early ones');
+
+  // 3. Too many bookings in an hour.
+  const saved = { c: cfg.customerCancelLimitPerDay, b: cfg.customerMaxBookingsPerHour };
+  try {
+    cfg.customerCancelLimitPerDay = 100;
+    cfg.customerMaxBookingsPerHour = 2;
+    const eager = await loginWithOtp('9000000914', 'Eager Booker');
+    await bookAndCancel(eager);
+    await bookAndCancel(eager);
+    const third = await book(eager);
+    assert.equal(third.status, 429);
+    assert.match(third.body.error, /booked several rides/);
+  } finally {
+    cfg.customerCancelLimitPerDay = saved.c;
+    cfg.customerMaxBookingsPerHour = saved.b;
+  }
+
+  // 4. Rides the dispatcher cancels do not count against the customer.
+  const patient = await loginWithOtp('9000000915', 'Patient Customer');
+  for (let i = 0; i < cfg.customerCancelLimitPerDay + 1; i++) await bookAndCancel(patient, disp);
+  assert.ok((await book(patient)).status < 300);
+  await ok('POST', `/api/rides/${(await ok('GET', '/api/rides/active', null, patient.token)).id}/cancel`, {}, patient.token);
+
+  // 5. The office sees the count and can switch the customer off and on again.
+  const seen = (await ok('GET', '/api/admin/customers?q=9000000911', null, disp.token)).find((c) => c.phone === '9000000911');
+  assert.equal(seen.cancelsToday, cfg.customerCancelLimitPerDay);
+  assert.equal(seen.isActive, true);
+  assert.equal((await api('PATCH', `/api/admin/customers/${prank.user.id}`, { isActive: false }, prank.token)).status, 403, 'a customer cannot do this');
+  assert.equal((await api('PATCH', `/api/admin/customers/${prank.user.id}`, { isActive: false }, dLogin.token)).status, 403, 'a driver cannot either');
+  await ok('PATCH', `/api/admin/customers/${prank.user.id}`, { isActive: false }, disp.token);
+  assert.equal((await api('GET', '/api/me', null, prank.token)).status, 401, 'signed out at once');
+  await db.query(`DELETE FROM otps WHERE phone = '9000000911'`);
+  const { devOtp } = await ok('POST', '/api/auth/send-otp', { phone: '9000000911' });
+  const blockedLogin = await api('POST', '/api/auth/verify-otp', { phone: '9000000911', otp: devOtp });
+  assert.equal(blockedLogin.status, 403);
+  assert.match(blockedLogin.body.error, /blocked/);
+  await ok('PATCH', `/api/admin/customers/${prank.user.id}`, { isActive: true }, admin.token); // the manager can too
+  assert.equal((await loginWithOtp('9000000911')).user.id, prank.user.id);
+  assert.equal((await api('PATCH', '/api/admin/customers/999999', { isActive: false }, disp.token)).status, 404);
+  const gone = (await db.query(`SELECT id FROM users WHERE phone LIKE 'deleted-%' AND role = 'customer' LIMIT 1`)).rows[0];
+  if (gone) {
+    assert.equal((await api('PATCH', `/api/admin/customers/${gone.id}`, { isActive: true }, disp.token)).status, 404, 'a deleted account cannot be switched back on');
+    assert.ok(!(await ok('GET', '/api/admin/customers', null, disp.token)).some((c) => c.phone.startsWith('deleted-')), 'deleted accounts are not listed');
+  }
+  assert.equal((await api('PATCH', `/api/admin/customers/${dLogin.user.id}`, { isActive: false }, disp.token)).status, 404, 'only customers, never a driver or office account');
+});

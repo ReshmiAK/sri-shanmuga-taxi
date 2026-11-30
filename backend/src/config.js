@@ -27,6 +27,12 @@ const cfg = {
   nominatimUserAgent: env.NOMINATIM_USER_AGENT || 'ShanmugaTaxi/0.1 (contact: set-your-email@example.com)',
   searchBias: { lat: num(env.SEARCH_BIAS_LAT, 12.1211), lng: num(env.SEARCH_BIAS_LNG, 78.1582) }, // Dharmapuri
 
+  // Against fake and prank bookings from the app (phone bookings taken by the office are never limited).
+  // A customer may book this many rides an hour, and cancel this many a day; cancelling after a driver was
+  // already sent counts as two, because it wasted that driver's trip.
+  customerMaxBookingsPerHour: num(env.CUSTOMER_MAX_BOOKINGS_PER_HOUR, 6),
+  customerCancelLimitPerDay: num(env.CUSTOMER_CANCEL_LIMIT_PER_DAY, 4),
+
   // OpenStreetMap's free search service allows about one request per second and bans abusers. Every call to it
   // (search and reverse lookup) is spaced out by this gap, and at most this many may be waiting; beyond that a
   // customer is told the search is busy. Not used when a Google key answers the request.

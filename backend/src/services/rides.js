@@ -58,6 +58,25 @@ async function findOrCreateCustomer(phone, name) {
 
 /* ---------------------------------------------------------------- booking */
 
+// Stops one person from keeping drivers busy with bookings they do not mean: too many bookings in an hour, or too many
+// cancellations in a day. Only rides the customer made in the app count, and the office can still book for them.
+async function assertNotAbusing(customerId) {
+  const { rows } = await db.query(
+    `SELECT COUNT(*) FILTER (WHERE created_at > now() - interval '1 hour')::int AS booked,
+            COALESCE(SUM(CASE WHEN status = 'cancelled' AND cancelled_by = 'customer'
+                               AND COALESCE(cancelled_at, created_at) > now() - interval '24 hours'
+                              THEN CASE WHEN driver_id IS NOT NULL THEN 2 ELSE 1 END END), 0)::int AS cancel_points
+     FROM rides WHERE customer_id = $1 AND source = 'app'`,
+    [customerId]
+  );
+  if (rows[0].cancel_points >= cfg.customerCancelLimitPerDay) {
+    throw new HttpError(429, 'You have cancelled several rides today. Please call the office to book.');
+  }
+  if (rows[0].booked >= cfg.customerMaxBookingsPerHour) {
+    throw new HttpError(429, 'You have booked several rides in the last hour. Please try again later or call the office.');
+  }
+}
+
 async function createRide(input) {
   const { customer, source = 'app', autoDispatch = true } = input;
   const tripType = input.tripType || 'local';
@@ -74,6 +93,7 @@ async function createRide(input) {
       [customer.id, ACTIVE]
     );
     if (busy.rowCount) throw new HttpError(409, 'You already have a ride in progress');
+    await assertNotAbusing(customer.id);
   }
 
   // No vehicleType means the customer didn't pick one: dispatch to the nearest driver of any type
@@ -569,7 +589,7 @@ async function cancelRide(rideId, actor, reason) {
 
   await db.tx(async (c) => {
     const r = await c.query(
-      `UPDATE rides SET status = 'cancelled', cancel_reason = $2, cancelled_by = $3
+      `UPDATE rides SET status = 'cancelled', cancel_reason = $2, cancelled_by = $3, cancelled_at = now()
        WHERE id = $1 AND status = ANY($4) RETURNING driver_id`,
       [rideId, reason || null, actor.role, cancellable]
     );

@@ -466,13 +466,32 @@ router.get('/customers', asStaff, async (req, res) => {
     `SELECT u.id, u.name, u.phone, u.created_at,
             COUNT(r.id) FILTER (WHERE r.status = 'completed') AS trips,
             COALESCE(SUM(r.fare_final) FILTER (WHERE r.status = 'completed'), 0) AS spent,
-            MAX(r.created_at) AS last_ride
+            MAX(r.created_at) AS last_ride, u.is_active,
+            COALESCE(SUM(CASE WHEN r.status = 'cancelled' AND r.cancelled_by = 'customer' AND r.source = 'app'
+                               AND COALESCE(r.cancelled_at, r.created_at) > now() - interval '24 hours'
+                              THEN 1 END), 0)::int AS cancels_today
      FROM users u LEFT JOIN rides r ON r.customer_id = u.id
-     WHERE u.role = 'customer' AND ($1 = '' OR u.phone LIKE '%' || $1 || '%' OR u.name ILIKE '%' || $1 || '%')
+     WHERE u.role = 'customer' AND u.phone NOT LIKE 'deleted-%'
+       AND ($1 = '' OR u.phone LIKE '%' || $1 || '%' OR u.name ILIKE '%' || $1 || '%')
      GROUP BY u.id ORDER BY MAX(r.created_at) DESC NULLS LAST, u.created_at DESC LIMIT 50`,
     [q]
   );
   res.json(camelize(rows));
+});
+
+// The office can switch a customer off (a prankster, abuse) and on again. A switched-off customer is signed out at once
+// and cannot sign in or book; their past rides stay.
+router.patch('/customers/:id', asStaff, async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) throw new HttpError(400, 'Invalid id');
+  const { isActive } = S.z.object({ isActive: S.z.boolean() }).parse(req.body);
+  const { rows } = await db.query(
+    `UPDATE users SET is_active = $2 WHERE id = $1 AND role = 'customer' AND phone NOT LIKE 'deleted-%' RETURNING id, name, phone, is_active`,
+    [id, isActive]
+  );
+  if (!rows[0]) throw new HttpError(404, 'Customer not found');
+  if (!isActive) rt.disconnectUser(id);
+  res.json(camelize(rows[0]));
 });
 
 /* ------------------------------------------------------------------- fares */

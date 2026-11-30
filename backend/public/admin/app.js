@@ -598,7 +598,7 @@ $('#bk').addEventListener('submit', async (e) => {
 
 /* -------------------------------------------------------------------- tabs */
 
-const TABS = ['desk', 'rides', 'vehicles', 'drivers', 'fares', 'reports', 'dispatchers'];
+const TABS = ['desk', 'rides', 'customers', 'vehicles', 'drivers', 'fares', 'reports', 'dispatchers'];
 function showTab(name) {
   const tabBtn = $('#tabs button[data-tab="' + name + '"]');
   if (!tabBtn || tabBtn.hidden) return; // not part of this role
@@ -606,6 +606,7 @@ function showTab(name) {
   $$('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
   if (name === 'desk') setTimeout(() => S.map.invalidateSize(), 30);
   if (name === 'rides') loadRides();
+  if (name === 'customers') loadCustomers();
   if (name === 'vehicles') renderVehiclesTable();
   if (name === 'drivers') renderDriversTable();
   if (name === 'fares') renderFares();
@@ -1071,6 +1072,51 @@ $('#rp-csv').addEventListener('click', () => {
   a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' }));
   a.download = `driver-report-${today()}.csv`;
   a.click();
+});
+
+/* ------------------------------------------------------------------ customers */
+
+async function loadCustomers() {
+  try {
+    S.customers = await call('GET', '/admin/customers?q=' + encodeURIComponent($('#cu-q').value.trim()));
+    renderCustomers();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+function renderCustomers() {
+  $('#cu-table').innerHTML = `<thead><tr><th>Name</th><th>Mobile</th><th>Trips</th><th>Cancelled today</th><th>Last ride</th><th>Status</th><th></th></tr></thead><tbody>${
+    S.customers.length
+      ? S.customers
+          .map(
+            (c) => `<tr data-id="${c.id}">
+        <td><b>${esc(c.name || '(no name)')}</b></td><td>${esc(c.phone)}</td><td>${esc(c.trips)}</td>
+        <td>${c.cancelsToday >= 3 ? `<b style="color:var(--alert,#C93B32)">${esc(c.cancelsToday)}</b>` : esc(c.cancelsToday)}</td>
+        <td>${c.lastRide ? esc(new Date(c.lastRide).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) : ''}</td>
+        <td><span class="chip ${c.isActive ? 'completed' : 'cancelled'}">${c.isActive ? 'Active' : 'Switched off'}</span></td>
+        <td><button class="btn small ${c.isActive ? 'danger' : ''}" data-act="toggle">${c.isActive ? 'Switch off' : 'Switch on'}</button></td></tr>`
+          )
+          .join('')
+      : '<tr><td colspan="7" class="muted">No customers found.</td></tr>'
+  }</tbody>`;
+}
+
+$('#cu-go').addEventListener('click', loadCustomers);
+$('#cu-q').addEventListener('keydown', (e) => e.key === 'Enter' && loadCustomers());
+$('#cu-table').addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-act="toggle"]');
+  if (!btn) return;
+  const c = S.customers.find((x) => x.id === Number(btn.closest('tr').dataset.id));
+  if (!c) return;
+  if (c.isActive && !confirm(`Switch off ${c.name || c.phone}? They will be signed out and cannot book until you switch them on again.`)) return;
+  try {
+    await call('PATCH', '/admin/customers/' + c.id, { isActive: !c.isActive });
+    toast(c.isActive ? `${c.name || c.phone} is switched off` : `${c.name || c.phone} can book again`);
+    loadCustomers();
+  } catch (err) {
+    toast(err.message, true);
+  }
 });
 
 /* -------------------------------------------------------- dispatchers (admin) */

@@ -238,3 +238,6 @@ CREATE TABLE IF NOT EXISTS recent_places (
   used_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, address)
 );
+
+-- When a ride was cancelled, so "cancelled several rides today" can be counted.
+ALTER TABLE rides ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMPTZ;
