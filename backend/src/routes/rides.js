@@ -139,12 +139,22 @@ router.get('/drivers/nearby', requireAuth('customer'), async (req, res) => {
   res.json(near.map(({ km, ...d }) => ({ ...d, etaMin: Math.max(1, Math.round((km / 30) * 60)) })));
 });
 
-router.get('/places/search', auth, async (req, res) => {
-  const { q } = S.z.object({ q: S.z.string().trim().min(2).max(100) }).parse(req.query);
+// One person can look up places at a limited pace, so nobody can use up the shared allowance of the search services.
+const placesLimiter = require('express-rate-limit')({
+  windowMs: 60 * 1000,
+  limit: cfg.isProd ? 90 : 1000,
+  keyGenerator: (req) => `user:${req.user.id}`,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (_req, _res, next) => next(new HttpError(429, 'Too many searches. Please wait a moment.')),
+});
+
+router.get('/places/search', auth, placesLimiter, async (req, res) => {
+  const { q } = S.z.object({ q: S.z.string().trim().min(3).max(100) }).parse(req.query);
   res.json(await geo.searchPlaces(q));
 });
 
-router.get('/places/reverse', auth, async (req, res) => {
+router.get('/places/reverse', auth, placesLimiter, async (req, res) => {
   const { lat, lng } = S.z.object({ lat: S.z.coerce.number().min(-90).max(90), lng: S.z.coerce.number().min(-180).max(180) }).parse(req.query);
   res.json(await geo.reverse(lat, lng));
 });

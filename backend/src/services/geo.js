@@ -1,17 +1,44 @@
 const cfg = require('../config');
+const { HttpError } = require('../utils');
 
-// Tiny TTL cache so repeated searches do not burn API quota.
+// A cache of answers, so the same place is looked up once, not once per customer. Places hardly ever move, so
+// searches are kept a day and street addresses a week. A lookup that is still running is shared by whoever asks
+// for the same thing meanwhile, and a failed lookup is never kept.
 const cache = new Map();
-const TTL = 10 * 60 * 1000;
-function cached(key, fn) {
+const SEARCH_TTL = 24 * 60 * 60 * 1000;
+const REVERSE_TTL = 7 * 24 * 60 * 60 * 1000;
+const CACHE_MAX = 5000;
+function cached(key, ttl, fn) {
   const hit = cache.get(key);
   if (hit && hit.exp > Date.now()) return hit.value;
   const value = fn();
-  cache.set(key, { exp: Date.now() + TTL, value });
+  cache.set(key, { exp: Date.now() + ttl, value });
   value.catch(() => cache.delete(key));
-  if (cache.size > 500) cache.delete(cache.keys().next().value);
+  if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
   return value;
 }
+const clearCache = () => cache.clear();
+
+// OpenStreetMap's free service: one request a second, and no more than a few waiting. Calls take a numbered slot
+// and start one gap after the previous one started.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let osmChain = Promise.resolve();
+let osmWaiting = 0;
+let osmNextStart = 0;
+function osmSlot() {
+  if (osmWaiting >= cfg.osmQueueMax) throw new HttpError(503, 'Place search is busy. Please try again in a moment.');
+  osmWaiting++;
+  const mine = osmChain.then(async () => {
+    const wait = osmNextStart - Date.now();
+    if (wait > 0) await sleep(wait);
+    osmNextStart = Date.now() + cfg.osmMinIntervalMs;
+  });
+  osmChain = mine.catch(() => {});
+  return mine.finally(() => {
+    osmWaiting--;
+  });
+}
+const osmUnavailable = () => new HttpError(503, 'Place search is temporarily unavailable. Please try again.');
 
 const get = async (url, headers) => {
   const res = await fetch(url, { headers, signal: AbortSignal.timeout(6000) });
@@ -46,6 +73,7 @@ async function searchGoogle(q, near) {
 }
 
 async function searchOsm(q, near) {
+  await osmSlot();
   const url = new URL('https://nominatim.openstreetmap.org/search');
   url.searchParams.set('q', q);
   url.searchParams.set('format', 'jsonv2');
@@ -53,7 +81,9 @@ async function searchOsm(q, near) {
   url.searchParams.set('limit', '6');
   // Prefer results within ~1 degree of the service area, but do not exclude others (outstation).
   url.searchParams.set('viewbox', `${near.lng - 1},${near.lat + 1},${near.lng + 1},${near.lat - 1}`);
-  const j = await get(url, { 'User-Agent': cfg.nominatimUserAgent });
+  const j = await get(url, { 'User-Agent': cfg.nominatimUserAgent }).catch(() => {
+    throw osmUnavailable();
+  });
   return j.map((r) => ({
     name: r.name || r.display_name.split(',')[0],
     address: r.display_name,
@@ -63,8 +93,9 @@ async function searchOsm(q, near) {
 }
 
 function searchPlaces(q, near = cfg.searchBias) {
-  const key = `s:${q.toLowerCase()}`;
-  return cached(key, async () => {
+  // "Salem", " salem " and "SALEM" are the same question.
+  const key = `s:${q.toLowerCase().replace(/\s+/g, ' ').trim()}`;
+  return cached(key, SEARCH_TTL, async () => {
     if (cfg.googleMapsKey) {
       try {
         return await searchGoogle(q, near);
@@ -90,17 +121,20 @@ async function reverseGoogle(lat, lng) {
 }
 
 async function reverseOsm(lat, lng) {
+  await osmSlot();
   const url = new URL('https://nominatim.openstreetmap.org/reverse');
   url.searchParams.set('lat', lat);
   url.searchParams.set('lon', lng);
   url.searchParams.set('format', 'jsonv2');
-  const j = await get(url, { 'User-Agent': cfg.nominatimUserAgent });
+  const j = await get(url, { 'User-Agent': cfg.nominatimUserAgent }).catch(() => {
+    throw osmUnavailable();
+  });
   return { address: j.display_name || `${lat.toFixed(5)}, ${lng.toFixed(5)}` };
 }
 
 async function reverse(lat, lng) {
   const key = `r:${lat.toFixed(4)},${lng.toFixed(4)}`;
-  return cached(key, async () => {
+  return cached(key, REVERSE_TTL, async () => {
     if (cfg.googleMapsKey) {
       try {
         return await reverseGoogle(lat, lng);
@@ -112,4 +146,4 @@ async function reverse(lat, lng) {
   });
 }
 
-module.exports = { searchPlaces, reverse };
+module.exports = { searchPlaces, reverse, clearCache };

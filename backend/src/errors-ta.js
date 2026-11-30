@@ -55,6 +55,9 @@ const EXACT = {
   'Not uploaded yet': 'இன்னும் பதிவேற்றப்படவில்லை',
   'Something went wrong on our side': 'எங்கள் பக்கம் ஏதோ பிழை ஏற்பட்டது',
   'Not found': 'கிடைக்கவில்லை',
+  'Place search is busy. Please try again in a moment.': 'இட தேடல் இப்போது பிஸியாக உள்ளது. சிறிது நேரத்தில் மீண்டும் முயற்சிக்கவும்.',
+  'Place search is temporarily unavailable. Please try again.': 'இட தேடல் தற்காலிகமாக கிடைக்கவில்லை. மீண்டும் முயற்சிக்கவும்.',
+  'Too many searches. Please wait a moment.': 'மிக அதிக தேடல்கள். சிறிது நேரம் காத்திருக்கவும்.',
 };
 
 const PATTERNS = [

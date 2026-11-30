@@ -1163,3 +1163,62 @@ test('the privacy page shows the contact details from the server settings, escap
   const raw = fs.readFileSync(path.join(__dirname, '../public/privacy/index.html'), 'utf8');
   assert.doesNotMatch(raw, /@gmail\.com|\b\d{10}\b/, 'the page itself holds no personal details');
 });
+
+test('place search is spaced out, cached, and fails politely, so the free OpenStreetMap service is not abused', async () => {
+  const cfg = require('../src/config');
+  const geo = require('../src/services/geo');
+  const { translate } = require('../src/errors-ta');
+  const realFetch = global.fetch;
+  const saved = { key: cfg.googleMapsKey, gap: cfg.osmMinIntervalMs, max: cfg.osmQueueMax };
+  const calls = [];
+  let failNext = false;
+  global.fetch = (url, opts) => {
+    if (!String(url).includes('nominatim.openstreetmap.org')) return realFetch(url, opts);
+    calls.push({ at: Date.now(), q: new URL(url).searchParams.get('q') });
+    if (failNext) return Promise.resolve({ ok: false, status: 429, json: async () => ({}) });
+    return Promise.resolve({ ok: true, status: 200, json: async () => [{ name: 'Place', display_name: 'Place, Tamil Nadu', lat: '12.1', lon: '78.1' }] });
+  };
+  try {
+    cfg.googleMapsKey = ''; // the free service answers, not Google
+    cfg.osmMinIntervalMs = 80;
+    cfg.osmQueueMax = 4;
+    geo.clearCache();
+
+    // Four different searches at the same instant start one gap apart, not all at once.
+    await Promise.all(['aa town', 'bb town', 'cc town', 'dd town'].map((q) => geo.searchPlaces(q)));
+    assert.equal(calls.length, 4);
+    for (let i = 1; i < calls.length; i++) assert.ok(calls[i].at - calls[i - 1].at >= 70, `calls ${i - 1} and ${i} were only ${calls[i].at - calls[i - 1].at} ms apart`);
+
+    // The same question typed differently is answered from the cache, with no new call.
+    const before = calls.length;
+    await geo.searchPlaces('AA   Town');
+    await geo.searchPlaces(' aa town ');
+    assert.equal(calls.length, before, 'repeats are served from the cache');
+
+    // Too many waiting at once: the extra ones are told it is busy, politely, and the others still work.
+    geo.clearCache();
+    calls.length = 0;
+    const burst = await Promise.allSettled(['q1 xx', 'q2 xx', 'q3 xx', 'q4 xx', 'q5 xx', 'q6 xx'].map((q) => geo.searchPlaces(q)));
+    const refused = burst.filter((r) => r.status === 'rejected');
+    assert.ok(refused.length >= 2, 'the overflow is refused');
+    assert.ok(refused.every((r) => r.reason.status === 503 && /busy/.test(r.reason.message)));
+    assert.ok(burst.filter((r) => r.status === 'fulfilled').length >= 4, 'the ones inside the limit still get answers');
+    assert.match(translate(refused[0].reason.message, 'ta'), /[஀-௿]/, 'and the message exists in Tamil');
+
+    // The provider failing gives a friendly message, and the failure is not remembered.
+    geo.clearCache();
+    failNext = true;
+    await assert.rejects(geo.searchPlaces('zz failing'), (e) => e.status === 503 && /temporarily unavailable/.test(e.message));
+    failNext = false;
+    assert.equal((await geo.searchPlaces('zz failing')).length, 1, 'the next try goes to the service again and works');
+  } finally {
+    global.fetch = realFetch;
+    cfg.googleMapsKey = saved.key;
+    cfg.osmMinIntervalMs = saved.gap;
+    cfg.osmQueueMax = saved.max;
+    geo.clearCache();
+  }
+  // Over HTTP: a search needs at least three letters (the apps send nothing shorter).
+  const cust = await loginWithOtp('9000000891', 'Searcher');
+  assert.equal((await api('GET', '/api/places/search?q=ab', null, cust.token)).status, 400);
+});
