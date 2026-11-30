@@ -16,6 +16,9 @@ CREATE TABLE IF NOT EXISTS otps (
   attempts   INT NOT NULL DEFAULT 0,
   sent_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- How many codes this number asked for in the current hour, so one number cannot be flooded with SMS.
+ALTER TABLE otps ADD COLUMN IF NOT EXISTS send_count INT NOT NULL DEFAULT 1;
+ALTER TABLE otps ADD COLUMN IF NOT EXISTS window_start TIMESTAMPTZ NOT NULL DEFAULT now();
 
 CREATE TABLE IF NOT EXISTS drivers (
   user_id          INT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

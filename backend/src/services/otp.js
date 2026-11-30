@@ -6,6 +6,7 @@ const { HttpError } = require('../utils');
 const TTL_MIN = 5;
 const RESEND_SEC = 30;
 const MAX_ATTEMPTS = 5;
+const HOUR_MS = 60 * 60 * 1000;
 
 const hash = (phone, code) =>
   crypto.createHmac('sha256', cfg.jwtSecret).update(`${phone}:${code}`).digest('hex');
@@ -37,17 +38,26 @@ async function deliver(phone, code) {
 }
 
 async function sendOtp(phone) {
-  const { rows } = await db.query('SELECT sent_at FROM otps WHERE phone = $1', [phone]);
-  if (rows[0] && Date.now() - new Date(rows[0].sent_at).getTime() < RESEND_SEC * 1000) {
+  const { rows } = await db.query('SELECT sent_at, send_count, window_start FROM otps WHERE phone = $1', [phone]);
+  const row = rows[0];
+  if (row && Date.now() - new Date(row.sent_at).getTime() < RESEND_SEC * 1000) {
     throw new HttpError(429, `Please wait ${RESEND_SEC} seconds before asking for another OTP`);
   }
+  // A number may ask for only a few codes an hour. The count restarts after an hour or after a successful sign-in.
+  const inWindow = row && Date.now() - new Date(row.window_start).getTime() < HOUR_MS;
+  if (inWindow && row.send_count >= cfg.otpMaxSendsPerHour) {
+    throw new HttpError(429, 'Too many codes have been requested for this number. Please try again in an hour.');
+  }
+  const sendCount = inWindow ? row.send_count + 1 : 1;
+  const windowStart = inWindow ? row.window_start : new Date();
   const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
   await db.query(
-    `INSERT INTO otps (phone, code_hash, expires_at, attempts, sent_at)
-     VALUES ($1, $2, now() + ($3 || ' minutes')::interval, 0, now())
+    `INSERT INTO otps (phone, code_hash, expires_at, attempts, sent_at, send_count, window_start)
+     VALUES ($1, $2, now() + ($3 || ' minutes')::interval, 0, now(), $4, $5)
      ON CONFLICT (phone) DO UPDATE
-       SET code_hash = $2, expires_at = now() + ($3 || ' minutes')::interval, attempts = 0, sent_at = now()`,
-    [phone, hash(phone, code), String(TTL_MIN)]
+       SET code_hash = $2, expires_at = now() + ($3 || ' minutes')::interval, attempts = 0, sent_at = now(),
+           send_count = $4, window_start = $5`,
+    [phone, hash(phone, code), String(TTL_MIN), sendCount, windowStart]
   );
   await deliver(phone, code);
   return cfg.otpDevMode ? code : undefined;

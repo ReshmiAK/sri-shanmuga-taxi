@@ -16,6 +16,8 @@ const cfg = {
 
   // OTP. In dev mode the code is printed to the console and returned by the API.
   otpDevMode: env.OTP_DEV_MODE === 'true',
+  // At most this many sign-in codes to one phone number per hour (each costs an SMS). Per number, not per IP address.
+  otpMaxSendsPerHour: num(env.OTP_MAX_SENDS_PER_HOUR, 5),
   msg91: { authKey: env.MSG91_AUTH_KEY, templateId: env.MSG91_TEMPLATE_ID },
 
   // Maps: 'google' | 'osrm' | 'haversine' (straight-line estimate, no key needed)

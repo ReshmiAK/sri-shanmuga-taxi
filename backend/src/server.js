@@ -26,7 +26,15 @@ function createApp() {
     res.json({ ok: true });
   });
 
-  const otpLimiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: cfg.isProd ? 10 : 200, standardHeaders: true, legacyHeaders: false });
+  // Per internet address, and deliberately high: a whole mobile network can share one address, so a tight limit here
+  // would lock real customers out. The real protection is per phone number (resend wait, codes per hour, wrong guesses).
+  const otpLimiter = rateLimit({
+    windowMs: 10 * 60 * 1000,
+    limit: cfg.isProd ? 300 : 5000,
+    standardHeaders: true,
+    legacyHeaders: false,
+    handler: (_req, _res, next) => next(new HttpError(429, 'Too many requests. Please wait a few minutes and try again.')),
+  });
   app.use('/api/auth', otpLimiter);
 
   app.use('/api', require('./routes/auth'));

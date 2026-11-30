@@ -1222,3 +1222,39 @@ test('place search is spaced out, cached, and fails politely, so the free OpenSt
   const cust = await loginWithOtp('9000000891', 'Searcher');
   assert.equal((await api('GET', '/api/places/search?q=ab', null, cust.token)).status, 400);
 });
+
+test('sign-in codes are limited per phone number, not per internet address', async () => {
+  const phone = '9000000901';
+  const other = '9000000902';
+  const ask = (p) => api('POST', '/api/auth/send-otp', { phone: p });
+  const skipWait = (p) => db.query(`UPDATE otps SET sent_at = now() - interval '1 minute' WHERE phone = $1`, [p]); // the 30 s resend wait
+
+  // The first few codes for a number go out, one resend wait apart.
+  for (let i = 1; i <= cfgFor().otpMaxSendsPerHour; i++) {
+    assert.equal((await ask(phone)).status, 200, `code ${i}`);
+    await skipWait(phone);
+  }
+  // The next is refused, with a message that says why, and the apps' Tamil text exists for it.
+  const refused = await ask(phone);
+  assert.equal(refused.status, 429);
+  assert.match(refused.body.error, /Too many codes/);
+  const ta = await fetch(`${base}/api/auth/send-otp`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept-Language': 'ta' }, body: JSON.stringify({ phone }) });
+  assert.match((await ta.json()).error, /[஀-௿]/);
+
+  // Someone else on the same internet address is not affected at all.
+  assert.equal((await ask(other)).status, 200);
+  assert.equal((await ask('9000000903')).status, 200);
+
+  // After an hour the allowance is back.
+  await db.query(`UPDATE otps SET window_start = now() - interval '61 minutes', sent_at = now() - interval '1 minute' WHERE phone = $1`, [phone]);
+  assert.equal((await ask(phone)).status, 200);
+
+  // Signing in successfully starts the count again.
+  const { devOtp } = (await ask(other).then((r) => (r.status === 200 ? r : (skipWait(other), ask(other))))).body;
+  assert.ok(devOtp);
+  assert.equal((await api('POST', '/api/auth/verify-otp', { phone: other, otp: devOtp, name: 'Counter' })).status, 200);
+  assert.equal((await db.query('SELECT 1 FROM otps WHERE phone = $1', [other])).rowCount, 0, 'the record, and so the count, is cleared');
+});
+function cfgFor() {
+  return require('../src/config');
+}
