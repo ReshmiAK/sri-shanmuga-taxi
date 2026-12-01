@@ -55,6 +55,7 @@ const EXACT = {
   'Not uploaded yet': 'இன்னும் பதிவேற்றப்படவில்லை',
   'Something went wrong on our side': 'எங்கள் பக்கம் ஏதோ பிழை ஏற்பட்டது',
   'Not found': 'கிடைக்கவில்லை',
+  'You are doing that too fast. Please wait a moment and try again.': 'நீங்கள் மிக வேகமாக செய்கிறீர்கள். சிறிது நேரம் காத்திருந்து மீண்டும் முயற்சிக்கவும்.',
   'You have cancelled several rides today. Please call the office to book.': 'இன்று பல பயணங்களை ரத்து செய்துள்ளீர்கள். புக் செய்ய அலுவலகத்தை அழைக்கவும்.',
   'You have booked several rides in the last hour. Please try again later or call the office.': 'கடந்த ஒரு மணி நேரத்தில் பல பயணங்களை புக் செய்துள்ளீர்கள். பின்னர் முயற்சிக்கவும் அல்லது அலுவலகத்தை அழைக்கவும்.',
   'Customer not found': 'வாடிக்கையாளர் கிடைக்கவில்லை',

@@ -27,6 +27,13 @@ const cfg = {
   nominatimUserAgent: env.NOMINATIM_USER_AGENT || 'ShanmugaTaxi/0.1 (contact: set-your-email@example.com)',
   searchBias: { lat: num(env.SEARCH_BIAS_LAT, 12.1211), lng: num(env.SEARCH_BIAS_LNG, 78.1582) }, // Dharmapuri
 
+  // A ceiling on how many requests one person can make a minute to any part of the API, so one broken or abusive
+  // client cannot swamp the server. Signed-in people are counted one by one (never by shared internet address, which a
+  // whole mobile network can share). Requests with no valid sign-in are counted per address, at a lower ceiling.
+  // Normal use is about 10 to 40 a minute, so these leave plenty of room.
+  apiLimitPerMinute: num(env.API_RATE_LIMIT_PER_MIN, 300),
+  apiLimitAnonPerMinute: num(env.API_RATE_LIMIT_ANON_PER_MIN, 120),
+
   // Against fake and prank bookings from the app (phone bookings taken by the office are never limited).
   // A customer may book this many rides an hour, and cancel this many a day; cancelling after a driver was
   // already sent counts as two, because it wasted that driver's trip.

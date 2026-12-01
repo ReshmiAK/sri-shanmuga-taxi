@@ -5,6 +5,8 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
+const { ipKeyGenerator } = require('express-rate-limit');
+const { verify } = require('./auth');
 const cfg = require('./config');
 const { translate } = require('./errors-ta');
 const db = require('./db');
@@ -36,6 +38,30 @@ function createApp() {
     handler: (_req, _res, next) => next(new HttpError(429, 'Too many requests. Please wait a few minutes and try again.')),
   });
   app.use('/api/auth', otpLimiter);
+
+  // Everything else under /api. The sign-in token tells us who is asking without a database lookup; a request with no
+  // valid token is counted by its internet address instead.
+  const whoIsAsking = (req) => {
+    const header = req.headers.authorization || '';
+    if (header.startsWith('Bearer ')) {
+      try {
+        return `user:${verify(header.slice(7)).id}`;
+      } catch {
+        // not a valid token: fall through to the address
+      }
+    }
+    return `ip:${ipKeyGenerator(req.ip)}`;
+  };
+  const apiLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: (req) => (whoIsAsking(req).startsWith('user:') ? cfg.apiLimitPerMinute : cfg.apiLimitAnonPerMinute),
+    keyGenerator: whoIsAsking,
+    skip: (req) => req.method === 'OPTIONS',
+    standardHeaders: true,
+    legacyHeaders: false,
+    handler: (_req, _res, next) => next(new HttpError(429, 'You are doing that too fast. Please wait a moment and try again.')),
+  });
+  app.use('/api', apiLimiter);
 
   app.use('/api', require('./routes/auth'));
   app.use('/api', require('./routes/rides'));

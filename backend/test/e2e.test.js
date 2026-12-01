@@ -7,6 +7,8 @@ process.env.ROUTING_PROVIDER = 'haversine';
 process.env.ADMIN_PHONE = '9000000001';
 process.env.ADMIN_PASSWORD = 'admin-pass-1';
 process.env.COMMISSION_PERCENT = '10';
+process.env.API_RATE_LIMIT_PER_MIN = '100000'; // the limiter itself is tested below with low numbers
+process.env.API_RATE_LIMIT_ANON_PER_MIN = '100000';
 process.env.PRIORITY_OFFER_TIMEOUT_SEC = '8'; // pinned, so a longer window in a developer's own .env cannot change what the tests expect
 process.env.OFFER_TIMEOUT_SEC = '20';
 process.env.DISPATCH_RADIUS_KM = '8';
@@ -1343,4 +1345,44 @@ test('fake and prank bookings are stopped, the office can still book, and it can
     assert.ok(!(await ok('GET', '/api/admin/customers', null, disp.token)).some((c) => c.phone.startsWith('deleted-')), 'deleted accounts are not listed');
   }
   assert.equal((await api('PATCH', `/api/admin/customers/${dLogin.user.id}`, { isActive: false }, disp.token)).status, 404, 'only customers, never a driver or office account');
+});
+
+test('every request is rate limited per person, never per shared internet address', async () => {
+  const cfg = require('../src/config');
+  const saved = { user: cfg.apiLimitPerMinute, anon: cfg.apiLimitAnonPerMinute };
+  const get = (url, token, ip) =>
+    fetch(`${base}${url}`, { headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(ip ? { 'X-Forwarded-For': ip } : {}) } });
+  const a = await loginWithOtp('9000000931', 'Fast Clicker');
+  const b = await loginWithOtp('9000000932', 'Calm Person');
+  try {
+    cfg.apiLimitPerMinute = 5;
+    cfg.apiLimitAnonPerMinute = 3;
+
+    // A signed-in person gets their allowance, then a clear message (in Tamil when asked for Tamil).
+    for (let i = 1; i <= 5; i++) assert.equal((await get('/api/me', a.token)).status, 200, `request ${i}`);
+    const over = await get('/api/me', a.token);
+    assert.equal(over.status, 429);
+    assert.match((await over.json()).error, /too fast/);
+    const ta = await fetch(`${base}/api/me`, { headers: { Authorization: `Bearer ${a.token}`, 'Accept-Language': 'ta' } });
+    assert.equal(ta.status, 429);
+    assert.match((await ta.json()).error, /[\u0B80-\u0BFF]/);
+
+    // Another person, even from the very same internet address, is not affected.
+    assert.equal((await get('/api/me', b.token)).status, 200);
+
+    // Without a valid sign-in the count is per address, and a different address has its own count.
+    for (let i = 1; i <= 3; i++) assert.notEqual((await get('/api/me', null, '203.0.113.50')).status, 429, `anon request ${i}`);
+    assert.equal((await get('/api/me', null, '203.0.113.50')).status, 429);
+    assert.equal((await get('/api/me', 'not-a-token', '203.0.113.50')).status, 429, 'a garbage token does not escape the address count');
+    assert.notEqual((await get('/api/me', null, '203.0.113.51')).status, 429);
+
+    // A valid sign-in is never counted against the address it comes from.
+    assert.equal((await get('/api/me', b.token, '203.0.113.50')).status, 200, 'a signed-in person on a busy address still gets in');
+
+    // The health check and the public pages are outside /api and never limited.
+    for (let i = 0; i < 10; i++) assert.equal((await fetch(`${base}/health`)).status, 200);
+  } finally {
+    cfg.apiLimitPerMinute = saved.user;
+    cfg.apiLimitAnonPerMinute = saved.anon;
+  }
 });
