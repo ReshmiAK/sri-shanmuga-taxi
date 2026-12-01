@@ -47,6 +47,7 @@ export function CustomerHome() {
   const [editingPickup, setEditingPickup] = useState(false); // typing a pickup place instead of dragging the map
   const [pickupQuery, setPickupQuery] = useState('');
   const [pickupResults, setPickupResults] = useState(null);
+  const [placeTarget, setPlaceTarget] = useState(null); // 'Home' | 'Work' while its address is being set from the list
   const [picker, setPicker] = useState(null); // 'pickup' | 'drop' while the route's start or end is being changed
   const pickedRef = useRef(null); // a pickup chosen from search keeps its name while the map settles on it
 
@@ -89,6 +90,19 @@ export function CustomerHome() {
     try {
       const saved = await api.put(`/me/places/${encodeURIComponent(label)}`, { address: drop.address, lat: drop.lat, lng: drop.lng });
       setPlaces((cur) => [...cur.filter((p) => p.label !== label), saved]);
+      Alert.alert('', `${placeName(label)}: ${t('placeSaved')}`);
+    } catch (e) {
+      Alert.alert('', e.message);
+    }
+  }
+
+  // Home or Work set from the list: the customer searches the place and it is saved at once.
+  async function savePlaceFromPicker(p) {
+    const label = placeTarget;
+    setPlaceTarget(null);
+    try {
+      const saved = await api.put(`/me/places/${encodeURIComponent(label)}`, { address: p.address.slice(0, 300), lat: p.lat, lng: p.lng });
+      setPlaces((cur) => [...cur.filter((x) => x.label !== label), saved]);
       Alert.alert('', `${placeName(label)}: ${t('placeSaved')}`);
     } catch (e) {
       Alert.alert('', e.message);
@@ -191,6 +205,7 @@ export function CustomerHome() {
   // Android Back steps out one level at a time: a picker, the pickup box, search results, then the fare screen.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (placeTarget) { setPlaceTarget(null); return true; }
       if (picker) { setPicker(null); return true; }
       if (editingPickup) { closePickupSearch(); return true; }
       if (stage === 'options') { back(); return true; }
@@ -433,15 +448,18 @@ export function CustomerHome() {
                   return (
                     <Pressable
                       key={label}
-                      onPress={() => (p ? chooseDrop({ lat: p.lat, lng: p.lng, address: p.address, name: label }) : Alert.alert(placeName(label), t('notSaved')))}
+                      onPress={() => (p ? chooseDrop({ lat: p.lat, lng: p.lng, address: p.address, name: label }) : setPlaceTarget(label))}
                       onLongPress={() => p && removePlace(label)}
                       style={s.place}
                     >
                       <View style={s.placeIcon}><Text style={s.placeGlyph}>{label === 'Home' ? '🏠' : '💼'}</Text></View>
                       <View style={{ flex: 1 }}>
                         <Text style={s.placeName}>{placeName(label)}</Text>
-                        <Text numberOfLines={1} style={s.placeAddr}>{p ? p.address : t('notSaved')}</Text>
+                        <Text numberOfLines={1} style={s.placeAddr}>{p ? p.address : t('tapToSet')}</Text>
                       </View>
+                      <Pressable onPress={() => setPlaceTarget(label)} hitSlop={12} accessibilityRole="button" accessibilityLabel={placeName(label)}>
+                        <Text style={s.rChange}>{p ? t('changePickup') : t('setIt')}</Text>
+                      </Pressable>
                     </Pressable>
                   );
                 })}
@@ -563,6 +581,7 @@ export function CustomerHome() {
           </>
         )}
       </View>
+      {placeTarget && <PlacePicker title={t('setPlaceTitle').replace('{name}', placeName(placeTarget))} suggestions={recent} onPick={savePlaceFromPicker} onClose={() => setPlaceTarget(null)} />}
       {picker === 'pickup' && <PlacePicker title={t('pickup')} onPick={pickNewPickup} onClose={() => setPicker(null)} />}
       {picker === 'drop' && <PlacePicker title={t('drop')} suggestions={recent} onPick={pickNewDrop} onClose={() => setPicker(null)} />}
     </View>

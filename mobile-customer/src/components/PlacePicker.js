@@ -51,7 +51,7 @@ export function PlacePicker({ title, suggestions = [], onPick, onClose }) {
             <Text style={s.title}>{title}</Text>
           </View>
           <View style={s.inputRow}>
-            <TextInput value={q} onChangeText={setQ} autoFocus placeholder={t('whereTo')} placeholderTextColor="#8A8A8A" style={s.input} returnKeyType="search" />
+            <TextInput value={q} onChangeText={setQ} autoFocus placeholder={t('searchPlace')} placeholderTextColor="#8A8A8A" style={s.input} returnKeyType="search" />
             {busy && <ActivityIndicator color={C.ink} />}
           </View>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}>
